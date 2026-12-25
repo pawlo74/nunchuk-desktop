@@ -1,5 +1,5 @@
 diff --git a/src/backend/corerpc/client.cpp b/src/backend/corerpc/client.cpp
-index 9206772..f191113 100644
+index 9206772..93a20fe 100644
 --- a/src/backend/corerpc/client.cpp
 +++ b/src/backend/corerpc/client.cpp
 @@ -53,8 +53,11 @@ std::string CoreRpcClient::SendRequest(const std::string& path,
@@ -25,25 +25,67 @@ index 9206772..f191113 100644
  }
  
  CoreRpcClient::~CoreRpcClient() {}
-@@ -114,6 +117,7 @@ json CoreRpcClient::GetNetworkInfo() {
+@@ -113,12 +116,24 @@ json CoreRpcClient::GetNetworkInfo() {
+   return ParseResponse(resp);
  }
  
++void CoreRpcClient::ConfirmLongRequest(
++    std::chrono::steady_clock::time_point started) {
++  bool timed_out =
++      std::chrono::steady_clock::now() - started >= std::chrono::seconds(4);
++  auto info = GetWalletInfo();
++  if (info["scanning"].is_object() || timed_out) return;
++  throw RPCException(RPCException::RPC_REQUEST_ERROR, "Scan request failed");
++}
++
  void CoreRpcClient::ImportDescriptors(const std::string& descriptors) {
 +  if (!version_) version_ = GetNetworkInfo().at("version").get<int>();
    json req = {
        {"method", version_ < 230000 ? "importmulti" : "importdescriptors"},
        {"params", json::array({json::parse(descriptors)})},
-@@ -172,7 +176,7 @@ void CoreRpcClient::RescanBlockchain(int start_height, int stop_height) {
+       {"id", "placeholder"}};
++  auto started = std::chrono::steady_clock::now();
+   std::string resp = SendRequest("/wallet/" + name_, req.dump());
++  if (resp.empty()) return ConfirmLongRequest(started);
+   json rs = ParseResponse(resp);
+   for (auto& el : rs.items()) {
+     if (!el.value()["success"]) {
+@@ -172,7 +187,10 @@ void CoreRpcClient::RescanBlockchain(int start_height, int stop_height) {
    json req = {{"method", "rescanblockchain"},
                {"params", params},
                {"id", "placeholder"}};
 -  SendRequest("/wallet/" + name_, req.dump());
-+  ParseResponse(SendRequest("/wallet/" + name_, req.dump()));
++  auto started = std::chrono::steady_clock::now();
++  std::string resp = SendRequest("/wallet/" + name_, req.dump());
++  if (resp.empty()) return ConfirmLongRequest(started);
++  ParseResponse(resp);
  }
  
  json CoreRpcClient::ListTransactions() {
+diff --git a/src/backend/corerpc/client.h b/src/backend/corerpc/client.h
+index a7ca00d..5a105c5 100644
+--- a/src/backend/corerpc/client.h
++++ b/src/backend/corerpc/client.h
+@@ -18,6 +18,7 @@
+ #ifndef NUNCHUK_CORERPC_CLIENT_H
+ #define NUNCHUK_CORERPC_CLIENT_H
+ 
++#include <chrono>
+ #include <nunchuk.h>
+ #include <utils/json.hpp>
+ 
+@@ -47,6 +48,9 @@ class CoreRpcClient {
+ 
+  private:
+   std::string SendRequest(const std::string &path, const std::string &body);
++  // Core answers scans only when they finish, long after the read timeout.
++  // Throws unless Core is reachable and evidently accepted the request.
++  void ConfirmLongRequest(std::chrono::steady_clock::time_point started);
+ 
+   std::string host_;
+   int port_;
 diff --git a/src/backend/corerpc/synchronizer.cpp b/src/backend/corerpc/synchronizer.cpp
-index 8126dd1..dd52930 100644
+index 8126dd1..46b64a3 100644
 --- a/src/backend/corerpc/synchronizer.cpp
 +++ b/src/backend/corerpc/synchronizer.cpp
 @@ -27,7 +27,7 @@ CoreRpcSynchronizer::CoreRpcSynchronizer(const AppSettings& app_settings,
@@ -55,7 +97,49 @@ index 8126dd1..dd52930 100644
  
  CoreRpcSynchronizer::~CoreRpcSynchronizer() {
    stopped = true;
-@@ -128,7 +128,7 @@ bool CoreRpcSynchronizer::IsRpcReady() {
+@@ -106,7 +106,40 @@ int CoreRpcSynchronizer::BatchLookAhead(
+ void CoreRpcSynchronizer::RescanBlockchain(int start_height, int stop_height) {
+   if (stopped) return;
+   connection_listener_(ConnectionStatus::SYNCING, 0);
+-  client_->RescanBlockchain(start_height, stop_height);
++  try {
++    client_->RescanBlockchain(start_height, stop_height);
++  } catch (...) {
++    SyncSoon();
++    throw;
++  }
++  SyncSoon();
++}
++
++// Refresh the status without waiting for the regular interval.
++void CoreRpcSynchronizer::SyncSoon() {
++  io_service_.post([this]() {
++    if (stopped) return;
++    timer_.expires_from_now(boost::posix_time::seconds(1));
++    timer_.async_wait(boost::bind(&CoreRpcSynchronizer::BlockchainSync, this,
++                                  placeholders::error));
++  });
++}
++
++const std::set<std::string>& CoreRpcSynchronizer::GetOutputAddresses(
++    const std::string& tx_id) {
++  auto it = output_addresses_.find(tx_id);
++  if (it != output_addresses_.end()) return it->second;
++  std::set<std::string> result;
++  auto tx = client_->GetTransaction(tx_id);
++  for (auto&& out : tx.at("decoded").at("vout")) {
++    auto script = out.at("scriptPubKey");
++    if (script.contains("address")) {
++      result.insert(script["address"].get<std::string>());
++    } else if (script.contains("addresses")) {  // Core before 22.0
++      for (auto&& a : script["addresses"]) result.insert(a.get<std::string>());
++    }
++  }
++  return output_addresses_[tx_id] = result;
+ }
+ 
+ bool CoreRpcSynchronizer::IsRpcReady() {
+@@ -128,7 +161,7 @@ bool CoreRpcSynchronizer::IsRpcReady() {
        throw;
      }
      CreateOrLoadWallet();
@@ -64,7 +148,7 @@ index 8126dd1..dd52930 100644
    }
  }
  
-@@ -136,22 +136,39 @@ void CoreRpcSynchronizer::CreateOrLoadWallet() {
+@@ -136,22 +169,39 @@ void CoreRpcSynchronizer::CreateOrLoadWallet() {
    try {
      client_->CreateWallet();
    } catch (RPCException& re) {
@@ -108,8 +192,18 @@ index 8126dd1..dd52930 100644
    if (chain_tip_ != blockchain_info["blocks"].get<int>()) {
      chain_tip_ = blockchain_info["blocks"].get<int>();
      storage_->SetChainTip(chain, chain_tip_);
-@@ -163,7 +180,7 @@ void CoreRpcSynchronizer::BlockchainSync(
+@@ -161,15 +211,24 @@ void CoreRpcSynchronizer::BlockchainSync(
+   auto wallet_ids = storage_->ListRecentlyUsedWallets(chain);
+   auto all_utxos = client_->ListUnspent();
    auto all_txs = client_->ListTransactions();
++  // ListTransactions omits change outputs, so inspect the transactions.
++  std::set<std::string> history;
++  for (auto&& item : all_txs) {
++    if (stopped) return false;
++    auto& outputs = GetOutputAddresses(item["txid"].get<std::string>());
++    history.insert(outputs.begin(), outputs.end());
++  }
++  const bool all_history = all_txs.size() < 1000;  // ListTransactions limit
    json descriptors;
    for (auto&& wallet_id : wallet_ids) {
 -    if (stopped) return;
@@ -117,16 +211,46 @@ index 8126dd1..dd52930 100644
      auto addresses = storage_->GetAllAddresses(chain, wallet_id);
      if (addresses.empty()) continue;
  
-@@ -198,7 +215,7 @@ void CoreRpcSynchronizer::BlockchainSync(
+     // check if wallet descriptor is imported
+     auto address_info = client_->GetAddressInfo(addresses[0]);
+-    if (!address_info["solvable"].get<bool>()) {
++    const bool imported = address_info["solvable"].get<bool>();
++    if (!imported) {
+       auto wallet = storage_->GetWallet(chain, wallet_id, false, false);
+       if (wallet.is_escrow()) {
+         descriptors.push_back(
+@@ -197,8 +256,12 @@ void CoreRpcSynchronizer::BlockchainSync(
+     }
  
      auto txs = storage_->GetTransactions(chain, wallet_id, 1000, 0);
++    std::set<std::string> known = history;
++    for (auto&& tx : txs) {
++      for (auto&& output : tx.get_outputs()) known.insert(output.first);
++    }
      for (auto a = addresses.rbegin(); a != addresses.rend(); ++a) {
 -      if (stopped) return;
 +      if (stopped) return false;
        auto address = *a;
        json utxos;
        for (auto&& utxo : all_utxos) {
-@@ -215,7 +232,7 @@ void CoreRpcSynchronizer::BlockchainSync(
+@@ -206,7 +269,15 @@ void CoreRpcSynchronizer::BlockchainSync(
+           utxos.push_back(utxo);
+         }
+       }
+-      storage_->SetUtxos(chain, wallet_id, address, utxos.dump());
++      if (!utxos.empty() || known.count(address)) {
++        storage_->SetUtxos(chain, wallet_id, address, utxos.dump());
++      } else if (imported && all_history && txs.size() < 1000 &&
++                 storage_->GetAddressStatus(chain, wallet_id, address)
++                     .empty()) {
++        // Never seen on chain: also clears marks left by older versions, but
++        // keeps Electrum history and addresses the user marked as used.
++        storage_->SetUtxos(chain, wallet_id, address, "");
++      }
+ 
+       for (auto it = all_txs.begin(); it != all_txs.end(); ++it) {
+         json item = it.value();
+@@ -215,7 +286,7 @@ void CoreRpcSynchronizer::BlockchainSync(
  
          bool found = false;
          for (auto&& tx : txs) {
@@ -135,7 +259,7 @@ index 8126dd1..dd52930 100644
            if (tx.get_txid() == tx_id) {
              if (tx.get_status() != TransactionStatus::CONFIRMED && height > 0) {
                auto tx = client_->GetTransaction(tx_id);
-@@ -248,13 +265,15 @@ void CoreRpcSynchronizer::BlockchainSync(
+@@ -248,13 +319,15 @@ void CoreRpcSynchronizer::BlockchainSync(
      balances_listener_(wallet_id, balance, unconfirmed_balance);
    }
  
@@ -153,31 +277,63 @@ index 8126dd1..dd52930 100644
  
  std::vector<UnspentOutput> CoreRpcSynchronizer::ListUnspent(
 diff --git a/src/backend/corerpc/synchronizer.h b/src/backend/corerpc/synchronizer.h
-index 6eb5260..c8dc804 100644
+index 6eb5260..7646d9d 100644
 --- a/src/backend/corerpc/synchronizer.h
 +++ b/src/backend/corerpc/synchronizer.h
-@@ -18,6 +18,7 @@
+@@ -18,6 +18,10 @@
  #ifndef NUNCHUK_CORERPC_SYNCHRONIZER_H
  #define NUNCHUK_CORERPC_SYNCHRONIZER_H
  
 +#include <atomic>
++#include <map>
++#include <set>
++#include <string>
  #include <boost/asio.hpp>
  #include <backend/synchronizer.h>
  #include <backend/corerpc/client.h>
-@@ -52,6 +53,7 @@ class CoreRpcSynchronizer : public Synchronizer {
+@@ -52,6 +56,9 @@ class CoreRpcSynchronizer : public Synchronizer {
    void Run() override;
  
   private:
 +  bool SyncOnce();
++  void SyncSoon();
++  const std::set<std::string>& GetOutputAddresses(const std::string& tx_id);
    bool IsRpcReady();
    void CreateOrLoadWallet();
    void BlockchainSync(const boost::system::error_code& error);
-@@ -59,7 +61,7 @@ class CoreRpcSynchronizer : public Synchronizer {
+@@ -59,7 +66,9 @@ class CoreRpcSynchronizer : public Synchronizer {
    std::unique_ptr<CoreRpcClient> client_;
    boost::posix_time::seconds interval_;
    boost::asio::deadline_timer timer_;
 -  bool stopped = false;
 +  std::atomic<bool> stopped{false};
++  // Used only by the synchronizer thread.
++  std::map<std::string, std::set<std::string>> output_addresses_;
  };
  
  }  // namespace nunchuk
+diff --git a/src/storage/walletdb.cpp b/src/storage/walletdb.cpp
+index ae1843f..667e5e9 100644
+--- a/src/storage/walletdb.cpp
++++ b/src/storage/walletdb.cpp
+@@ -1049,7 +1049,19 @@ bool NunchukWalletDb::SetUtxos(const std::string& address,
+                                const std::string& utxo) {
+   auto all = GetAllAddressData();
+   if (!all.count(address)) return false;
+-  SetAddress(address, all[address].index, all[address].internal, utxo);
++  if (utxo.empty()) {
++    // Update only: inserting look-ahead addresses would advance the current
++    // index and grow the address list on every start.
++    sqlite3_stmt* stmt;
++    std::string sql = "UPDATE ADDRESS SET USED = 0, UTXO = '' WHERE ADDR = ?;";
++    sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, NULL);
++    sqlite3_bind_text(stmt, 1, address.c_str(), address.size(), NULL);
++    sqlite3_step(stmt);
++    SQLCHECK(sqlite3_finalize(stmt));
++  } else {
++    SetAddress(address, all[address].index, all[address].internal, utxo);
++  }
++  addr_cache_[db_file_name_][address].used = !utxo.empty();
+   return true;
+ }
+ 
