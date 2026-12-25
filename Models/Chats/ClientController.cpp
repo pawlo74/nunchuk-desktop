@@ -1206,9 +1206,9 @@ void ClientController::deleteStayLoggedInData()
 
 QByteArray ClientController::readDataFromKeyChain(const QString& key)
 {
-    QKeychain::ReadPasswordJob job("NunchukClient");
+    QKeychain::ReadPasswordJob job("NunchukLabClient");
     job.setAutoDelete(false);
-    job.setKey(key);
+    job.setKey(QStringLiteral("NunchukLab/") + key);
     QEventLoop loop;
     QKeychain::ReadPasswordJob::connect(&job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
     job.start();
@@ -1224,9 +1224,9 @@ QByteArray ClientController::readDataFromKeyChain(const QString& key)
 
 bool ClientController::saveDataToKeyChain(const QString& key, const QByteArray& data)
 {
-    QKeychain::WritePasswordJob job("NunchukClient");
+    QKeychain::WritePasswordJob job("NunchukLabClient");
     job.setAutoDelete(false);
-    job.setKey(key);
+    job.setKey(QStringLiteral("NunchukLab/") + key);
     job.setBinaryData(data);
     QEventLoop loop;
     QKeychain::WritePasswordJob::connect(&job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
@@ -1241,9 +1241,9 @@ bool ClientController::saveDataToKeyChain(const QString& key, const QByteArray& 
 
 bool ClientController::deleteDataFromKeyChain(const QString &key)
 {
-    QKeychain::DeletePasswordJob job("NunchukClient");
+    QKeychain::DeletePasswordJob job("NunchukLabClient");
     job.setAutoDelete(true);
-    job.setKey(key);
+    job.setKey(QStringLiteral("NunchukLab/") + key);
     QEventLoop loop;
     QKeychain::DeletePasswordJob::connect(&job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
     job.start();
@@ -1257,7 +1257,7 @@ bool ClientController::deleteDataFromKeyChain(const QString &key)
 
 bool ClientController::readAllDataFromKeyChain()
 {
-    QKeychain::ReadPasswordJob job("NunchukClient");
+    QKeychain::ReadPasswordJob job("NunchukLabClient");
     job.setAutoDelete(false);
     QEventLoop loop;
     QKeychain::DeletePasswordJob::connect(&job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);

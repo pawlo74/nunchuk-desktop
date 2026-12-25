@@ -30,8 +30,8 @@
 #include "QOutlog.h"
 
 namespace {
-const char KEYCHAIN_SERVICE[] = "NunchukInternalEncryptKey";
-const char KEYCHAIN_KEY[] = "internal_encrypt_key";
+const char KEYCHAIN_SERVICE[] = "NunchukLabInternalEncryptKey";
+const char KEYCHAIN_KEY[] = "lab_internal_encrypt_key";
 }  // namespace
 
 namespace core::security {

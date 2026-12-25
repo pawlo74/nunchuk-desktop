@@ -251,9 +251,9 @@ int main(int argc, char* argv[])
     // Application identity first (static setters, no app instance needed):
     // every log from here on — including inside calculateScaleFactor() — makes
     // the lazily-created log file resolve to the app-specific data directory.
-    QCoreApplication::setOrganizationName("nunchuk");
-    QCoreApplication::setOrganizationDomain("nunchuk.io");
-    QCoreApplication::setApplicationName("NunchukClient");
+    QCoreApplication::setOrganizationName("NunchukLab");
+    QCoreApplication::setOrganizationDomain("nunchuk-lab.local");
+    QCoreApplication::setApplicationName("NunchukLabClient");
     QCoreApplication::setApplicationVersion("2.9.6");
 
     double scale_factor = calculateScaleFactor();
@@ -267,7 +267,7 @@ int main(int argc, char* argv[])
     OurApplication appNunchuk(argc, argv);
 
     appNunchuk.setWindowIcon(QIcon(":/Images/Images/logo-app.svg"));
-    appNunchuk.setApplicationDisplayName(QString("%1 %2").arg("Nunchuk").arg(appNunchuk.applicationVersion()));
+    appNunchuk.setApplicationDisplayName(QString("%1 %2").arg("Nunchuk Lab [TEST]").arg(appNunchuk.applicationVersion()));
 
     // One startup record is enough to distinguish a stale/running app bundle
     // from the executable that was just built. Never include user/session data.
@@ -383,8 +383,9 @@ int main(int argc, char* argv[])
     app::registerContextProperty();
     app::registerViewModels();
     QEventProcessor::instance()->completed();
-    QEventProcessor::instance()->sendEvent(E::EVT_STARTING_APPLICATION_ONLINEMODE);
-    //    QEventProcessor::instance()->sendEvent(E::EVT_STARTING_APPLICATION_LOCALMODE);
+    const bool showLogin = QCoreApplication::arguments().contains(QStringLiteral("--login"));
+    QEventProcessor::instance()->sendEvent(showLogin ? E::EVT_STARTING_APPLICATION_ONLINEMODE
+                                                   : E::EVT_STARTING_APPLICATION_LOCALMODE);
     QObject::connect(Draco::instance(), &Draco::startCheckForUpdate, Draco::instance(),
         [](int result, const QString& title, const QString& message,
            const QString& doItLaterCTALbl, const QString& downloadUrl,

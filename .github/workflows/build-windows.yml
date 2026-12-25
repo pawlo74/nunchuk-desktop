@@ -1,12 +1,9 @@
-name: Build windows release
-run-name: nunchuk-windows-${{ github.ref_type == 'tag' && 'v' || '' }}${{ github.ref_name }}${{ github.event_name == 'workflow_dispatch' && '-manual' || '' }}
-
-# Windows release artifacts are unsigned.
-
+name: Nunchuk Lab Windows
 on:
   push:
-    tags: [ "*" ]
-  workflow_dispatch: {}
+    branches: [lab/windows]
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -30,19 +27,6 @@ jobs:
           git config --global core.longpaths true
           git config --global core.autocrlf false
           git config --global core.symlinks false
-
-      # Best-effort workaround for Defender locking files during robocopy.
-      - name: Exclude build paths from Windows Defender scanning
-        run: |
-          try {
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE -ErrorAction Stop
-            Add-MpPreference -ExclusionPath "C:\nunchuk-repro" -ErrorAction Stop
-            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Stop
-            Write-Host "Windows Defender exclusions/real-time monitoring configured."
-          }
-          catch {
-            Write-Warning "Could not configure Windows Defender exclusions (continuing anyway): $_"
-          }
 
       - name: Check out repository
         # Action SHAs and toolchain versions match windows-dependencies.lock.json.
@@ -174,40 +158,30 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Upload build artifacts
+      - name: Prepare isolated portable build
+        run: |
+          $archives = @(Get-ChildItem C:\nunchuk-repro\artifacts -Filter '*-portable-unsigned.zip')
+          if ($archives.Count -ne 1) { throw 'Expected one portable archive' }
+          $dir = Join-Path $env:RUNNER_TEMP 'NunchukLab'
+          Expand-Archive -LiteralPath $archives[0].FullName -DestinationPath $dir
+          Rename-Item -LiteralPath (Join-Path $dir 'nunchuk-qt.exe') -NewName NunchukLab.exe
+          $proc = Start-Process (Join-Path $dir 'NunchukLab.exe') -WorkingDirectory $dir -PassThru
+          try {
+            for ($i = 0; $i -lt 90; $i++) {
+              Start-Sleep 1
+              $proc.Refresh()
+              if ($proc.HasExited) { throw 'Lab exited during startup' }
+              if ($proc.MainWindowHandle -ne 0) { break }
+            }
+            if (!$proc.MainWindowHandle) { throw 'No Lab window' }
+            if (Test-Path "$env:APPDATA\nunchuk\NunchukClient") { throw 'Unexpected production profile' }
+          } finally {
+            if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
+          }
+
+      - name: Upload portable folder only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ env.ARTIFACT_NAME }}
-          path: C:\nunchuk-repro\artifacts
+          name: NunchukLab-Windows-x64
+          path: ${{ runner.temp }}\NunchukLab
           if-no-files-found: error
-
-  publish-release:
-    name: Publish Windows release assets (unsigned)
-    needs: build
-    if: github.event_name != 'workflow_dispatch' && github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
-    # Serialize publication across the Linux, macOS and Windows workflows.
-    concurrency:
-      group: release-publish-${{ github.ref_name }}
-      cancel-in-progress: false
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download build artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: nunchuk-windows-v${{ github.ref_name }}-x64
-          path: release-assets
-
-      - name: Create or update GitHub prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_VERSION: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          assets=(release-assets/*.exe release-assets/*.zip)
-          bash .github/scripts/publish-release.sh "${assets[@]}"

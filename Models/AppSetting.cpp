@@ -111,7 +111,7 @@ AppSetting::AppSetting() :
     torProxyPort_(TOR_PORT),
     torProxyName_(""),
     torProxyPassword_(""),
-    primaryServer_((int)Chain::MAIN),
+    primaryServer_((int)Chain::TESTNET),
     secondaryServer_(""),
     enableFixedPrecision_(false),
     storagePath_(""),
