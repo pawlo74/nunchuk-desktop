@@ -17,6 +17,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.  *
  *                                                                        *
  **************************************************************************/
+#include "../app/LabSession.h"
 #include "bridgeifaces.h"
 #include "Chats/matrixbrigde.h"
 #include "Chats/ClientController.h"
@@ -157,7 +158,7 @@ void bridge::nunchukMakeInstance(const QString& passphrase, QWarningMessage& msg
 {
     QFunctionTime f(__PRETTY_FUNCTION__);
     AppModel::instance()->requestClearData();
-    bool encrypted = (passphrase == "") ? false : true;
+    bool encrypted = !labDatabaseKey().isEmpty() || !passphrase.isEmpty();
     AppSetting::instance()->setGroupSetting("");
     AppSetting::instance()->setEnableDBEncryption(encrypted);
     AppSetting::instance()->resetNetworkSetting();
@@ -227,7 +228,7 @@ void bridge::nunchukMakeInstance(const QString& passphrase, QWarningMessage& msg
 
     DBG_INFO << "START";
     nunchukiface::instance()->makeNunchukInstance(setting,
-                                                  passphrase.toStdString(),
+                                                  labDatabaseKey().isEmpty() ? passphrase.toStdString() : labDatabaseKey().toStdString(),
                                                   msg);
     DBG_INFO << "END";
     if((int)EWARNING::WarningType::NONE_MSG == msg.type()){

@@ -377,7 +377,10 @@ void Draco::btcRates()
         QJsonObject prices = data["prices"].toObject();
         QJsonObject btc = prices["BTC"].toObject();
         double rates_double  = btc["USD"].toDouble();
-        AppModel::instance()->setBtcRates(rates_double);
+        if (rates_double > 0) QMetaObject::invokeMethod(AppModel::instance(), [rates_double]() {
+            AppModel::instance()->setBtcRates(rates_double);
+            AppSetting::instance()->updateUnit();
+        }, Qt::QueuedConnection);
     }
 }
 
@@ -400,8 +403,11 @@ void Draco::exchangeRates(const QString &currency)
         QJsonDocument json = QJsonDocument::fromJson(response_data);
         QJsonObject jsonObj = json.object();
         double rates_double  = jsonObj[currency].toDouble();
-        AppModel::instance()->setExchangeRates(rates_double);
-        AppSetting::instance()->updateUnit();
+        if (rates_double > 0) QMetaObject::invokeMethod(AppModel::instance(), [currency, rates_double]() {
+            if (AppSetting::instance()->currency() != currency) return;
+            AppModel::instance()->setExchangeRates(rates_double);
+            AppSetting::instance()->updateUnit();
+        }, Qt::QueuedConnection);
     }
 }
 

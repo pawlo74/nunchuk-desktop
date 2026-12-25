@@ -252,6 +252,10 @@ if ($LASTEXITCODE -ge 8) {
     throw "Failed to create the deterministic source copy; robocopy exit code=$LASTEXITCODE"
 }
 
+# Apply the Lab RPC changes only to the build copy of the pinned submodule.
+$labPatch = Join-Path $SourceDirectory "reproducible-builds/lab-corerpc.patch"
+Invoke-Checked git @("apply", "--whitespace=nowarn", $labPatch) (Join-Path $buildSource "contrib/libnunchuk")
+
 # contrib/libnunchuk and a couple of its nested vendored trees predate this
 # project's CMP0091 adoption and hardcode a static MSVC CRT (/MT, plus
 # /NODEFAULTLIB:MSVCRT) unconditionally on MSVC, which conflicts with Qt's

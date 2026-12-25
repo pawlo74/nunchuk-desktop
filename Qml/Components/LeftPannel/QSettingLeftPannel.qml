@@ -32,7 +32,7 @@ Item {
         {screen:_FEE_SETTINGS,          title:STR.STR_QML_1715, icon: "qrc:/Images/Images/fee-setting.svg"},
         {screen:_NETWORK_SETTINGS,      title:STR.STR_QML_514,  icon: "qrc:/Images/Images/network-settings-light.svg"    },
         {screen:_HARDWARE_DRIVER,       title:STR.STR_QML_515,  icon: "qrc:/Images/Images/hardware-driver-light.svg"     },
-        {screen:_DATABASE_ENCRYTION,    title:STR.STR_QML_530,  icon: "qrc:/Images/Images/change-password-light.svg"     },
+        {screen:_DATABASE_ENCRYTION,    title:ClientController.isNunchukLoggedIn ? STR.STR_QML_530 : "Startup password",  icon: "qrc:/Images/Images/change-password-light.svg"     },
         {screen:_DEVELOPER_SETTINGS,    title:STR.STR_QML_588,  icon: "qrc:/Images/Images/developer-settings-light.svg"  },
         {screen:_ABOUT,                 title:STR.STR_QML_518,  icon: "qrc:/Images/Images/info-filled-light.svg"         }
     ]

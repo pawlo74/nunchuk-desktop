@@ -24,6 +24,8 @@
 #include "QOutlog.h"
 #include "QThreadForwarder.h"
 #include <QMetaObject>
+#include <QCoreApplication>
+#include <QQmlPropertyMap>
 #include <nunchuk.h>
 
 void balance_listener(std::string id, nunchuk::Amount balance)
@@ -77,7 +79,27 @@ bool cache_master_signer_XPub(int progress)
 void blockchain_connection_listener(nunchuk::ConnectionStatus status, int percent)
 {
     QThreadForwarder::instance()->forwardInQueuedConnection([status, percent](){
-        AppSetting::instance()->setConnectionState((int)status);
+        auto *settings = AppSetting::instance();
+        auto *rpc = qobject_cast<QQmlPropertyMap*>(QCoreApplication::instance()->property("labRpc").value<QObject*>());
+        if (rpc) {
+            QString message;
+            if (settings->enableCoreRPC() && status == nunchuk::ConnectionStatus::OFFLINE && percent < 0) {
+                switch (percent) {
+                case -3401: message = "RPC access denied. Check username, password and permissions."; break;
+                case -3402: message = "Network mismatch. Check the Core network and RPC port."; break;
+                case -3403: message = "Unexpected error during Core synchronization."; break;
+                case -3028: message = "Bitcoin Core is starting. Retrying automatically."; break;
+                case -3022: message = "Invalid RPC response. Check the server and port."; break;
+                case -3099: message = "RPC request failed. Check that Core is running and RPC is enabled."; break;
+                default: message = QString("Bitcoin Core RPC error %1").arg(percent + 3000);
+                }
+                message.prepend(QString("Core RPC :%1 — ").arg(settings->coreRPCPort()));
+            }
+            rpc->insert("error", message);
+            const bool scanning = settings->enableCoreRPC() && status == nunchuk::ConnectionStatus::SYNCING;
+            rpc->insert("scan", scanning ? percent : -1);
+        }
+        settings->setConnectionState((int)status);
     });
 }
 

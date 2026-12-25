@@ -80,7 +80,8 @@ void EVT_APP_SETTING_CHANGE_PASSPHRASE_HANDLER(QVariant msg) {
 
 void EVT_APP_SETTING_REQUEST_RESTART_HANDLER(QVariant msg) {
     const QString program = qApp->applicationFilePath();
-    const QStringList arguments;
+    QStringList arguments{QStringLiteral("--lab-restart")};
+    if (msg.toString() == "lab-password") arguments << QStringLiteral("--lab-password");
 
     if (QProcess::startDetached(program, arguments)) {
         DBG_INFO << "Restart new application's instance";

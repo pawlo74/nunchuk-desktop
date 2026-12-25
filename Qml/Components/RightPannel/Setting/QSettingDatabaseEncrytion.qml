@@ -37,6 +37,31 @@ import "../../../../localization/STR_QML.js" as STR
 Item {
     onVisibleChanged: { if(!visible){ dbencriptionswitch.switchOn = AppSetting.enableDBEncryption } }
     Column {
+        anchors.fill: parent
+        anchors.margins: 24
+        spacing: 16
+        visible: !ClientController.isNunchukLoggedIn || LabRpc.passwordEnabled
+        Text {
+            font.pixelSize: 26
+            font.bold: true
+            text: LabRpc.passwordEnabled ? "Startup password is on" : "Startup password is off"
+        }
+        Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            font.pixelSize: 16
+            text: "Restart Lab to manage protection for guest wallets, signers and chat. Finish any pending work first."
+        }
+        QTextButton {
+            width: 290
+            height: 48
+            label.text: "Restart and manage password"
+            type: eTypeB
+            onButtonClicked: QMLHandle.sendEvent(EVT.EVT_APP_SETTING_REQUEST_RESTART, "lab-password")
+        }
+    }
+    Column {
+        visible: ClientController.isNunchukLoggedIn && !LabRpc.passwordEnabled
         id: dbencryptionComp
         anchors.fill: parent
         anchors.margins: 24

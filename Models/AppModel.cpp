@@ -17,6 +17,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.  *
  *                                                                        *
  **************************************************************************/
+#include "../app/LabSession.h"
 #include "AppModel.h"
 #include "AppSetting.h"
 #include "bridgeifaces.h"
@@ -451,6 +452,12 @@ bool AppModel::makeNunchukInstance(const QVariant makeInstanceData, const QStrin
     bool ret = false;
     QWarningMessage warningmsg;
     bridge::nunchukMakeInstance(dbPassphrase, warningmsg);
+    // Guest startup bypasses the online sign-in timer. Fetch prices independently of Core.
+    const auto currency = AppSetting::instance()->currency();
+    (void)QtConcurrent::run([currency]() {
+        Draco::instance()->btcRates();
+        Draco::instance()->exchangeRates(currency);
+    });
     if((int)EWARNING::WarningType::NONE_MSG == warningmsg.type()){
         AppModel::instance()->requestInitialData();
         ret = true;
@@ -1378,6 +1385,7 @@ QString AppModel::getFilePath(const QString in)
 
 bool AppModel::enableDatabaseEncryption(const QString in)
 {
+    if (!labDatabaseKey().isEmpty()) return false;
     bool ret = true;
     qApp->setOverrideCursor(QCursor(Qt::WaitCursor));
     QWarningMessage warningmsg;

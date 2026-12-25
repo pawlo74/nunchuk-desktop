@@ -1,0 +1,183 @@
+diff --git a/src/backend/corerpc/client.cpp b/src/backend/corerpc/client.cpp
+index 9206772..f191113 100644
+--- a/src/backend/corerpc/client.cpp
++++ b/src/backend/corerpc/client.cpp
+@@ -53,8 +53,11 @@ std::string CoreRpcClient::SendRequest(const std::string& path,
+   httplib5::Headers headers = {{"Authorization", auth}};
+   httplib5::Client cli(host_, port_);
+ 
++  cli.set_timeout_sec(5);
+   auto res = cli.Post(path.c_str(), headers, body, "text/plain");
+   if (res) {
++    if (res->status == 401 || res->status == 403)
++      throw RPCException(-3401, "Core RPC authorization failed");
+     return res->body;
+   }
+   return "";
+@@ -65,8 +68,8 @@ CoreRpcClient::CoreRpcClient(const AppSettings& appsettings) {
+   port_ = appsettings.get_corerpc_port();
+   user_ = appsettings.get_corerpc_username();
+   pw_ = appsettings.get_corerpc_password();
+-  name_ = "nunchuk";
+-  version_ = GetNetworkInfo()["version"];
++  name_ = "nunchuk-lab";
++  version_ = 0;
+ }
+ 
+ CoreRpcClient::~CoreRpcClient() {}
+@@ -114,6 +117,7 @@ json CoreRpcClient::GetNetworkInfo() {
+ }
+ 
+ void CoreRpcClient::ImportDescriptors(const std::string& descriptors) {
++  if (!version_) version_ = GetNetworkInfo().at("version").get<int>();
+   json req = {
+       {"method", version_ < 230000 ? "importmulti" : "importdescriptors"},
+       {"params", json::array({json::parse(descriptors)})},
+@@ -172,7 +176,7 @@ void CoreRpcClient::RescanBlockchain(int start_height, int stop_height) {
+   json req = {{"method", "rescanblockchain"},
+               {"params", params},
+               {"id", "placeholder"}};
+-  SendRequest("/wallet/" + name_, req.dump());
++  ParseResponse(SendRequest("/wallet/" + name_, req.dump()));
+ }
+ 
+ json CoreRpcClient::ListTransactions() {
+diff --git a/src/backend/corerpc/synchronizer.cpp b/src/backend/corerpc/synchronizer.cpp
+index 8126dd1..dd52930 100644
+--- a/src/backend/corerpc/synchronizer.cpp
++++ b/src/backend/corerpc/synchronizer.cpp
+@@ -27,7 +27,7 @@ CoreRpcSynchronizer::CoreRpcSynchronizer(const AppSettings& app_settings,
+                                          const std::string& account)
+     : Synchronizer(app_settings, account),
+       interval_(60),
+-      timer_(io_service_, boost::posix_time::seconds(10)) {}
++      timer_(io_service_, boost::posix_time::seconds(3)) {}
+ 
+ CoreRpcSynchronizer::~CoreRpcSynchronizer() {
+   stopped = true;
+@@ -128,7 +128,7 @@ bool CoreRpcSynchronizer::IsRpcReady() {
+       throw;
+     }
+     CreateOrLoadWallet();
+-    return IsRpcReady();
++    return false;
+   }
+ }
+ 
+@@ -136,22 +136,39 @@ void CoreRpcSynchronizer::CreateOrLoadWallet() {
+   try {
+     client_->CreateWallet();
+   } catch (RPCException& re) {
+-    if (re.code() != RPCException::RPC_WALLET_EXISTS) throw;
++    // Recent Core versions return RPC_WALLET_ALREADY_EXISTS (-35).
++    if (re.code() != RPCException::RPC_WALLET_EXISTS && re.code() != -3035) throw;
+     client_->LoadWallet();
+   }
+ }
+ 
+ void CoreRpcSynchronizer::BlockchainSync(
+     const boost::system::error_code& error) {
++  if (stopped || error) return;
++  // Only report numeric errors, never send server text or credentials to QML.
++  bool ready = false;
++  try {
++    ready = SyncOnce();
++  } catch (const RPCException& e) {
++    connection_listener_(ConnectionStatus::OFFLINE, e.code());
++  } catch (const std::exception&) {
++    connection_listener_(ConnectionStatus::OFFLINE, -3403);
++  }
+   if (stopped) return;
+-  timer_.expires_at(timer_.expires_at() + interval_);
++  timer_.expires_from_now(ready ? interval_ : boost::posix_time::seconds(5));
+   timer_.async_wait(boost::bind(&CoreRpcSynchronizer::BlockchainSync, this,
+                                 placeholders::error));
++}
+ 
+-  if (!IsRpcReady()) return;
+-
++bool CoreRpcSynchronizer::SyncOnce() {
+   auto chain = app_settings_.get_chain();
+   auto blockchain_info = client_->GetBlockchainInfo();
++  const char* expected = chain == Chain::MAIN ? "main" :
++                         chain == Chain::TESTNET ? "test" :
++                         chain == Chain::SIGNET ? "signet" : "regtest";
++  if (blockchain_info.at("chain").get<std::string>() != expected)
++    throw RPCException(-3402, "Wrong Bitcoin Core network");
++  if (!IsRpcReady()) return false;
+   if (chain_tip_ != blockchain_info["blocks"].get<int>()) {
+     chain_tip_ = blockchain_info["blocks"].get<int>();
+     storage_->SetChainTip(chain, chain_tip_);
+@@ -163,7 +180,7 @@ void CoreRpcSynchronizer::BlockchainSync(
+   auto all_txs = client_->ListTransactions();
+   json descriptors;
+   for (auto&& wallet_id : wallet_ids) {
+-    if (stopped) return;
++    if (stopped) return false;
+     auto addresses = storage_->GetAllAddresses(chain, wallet_id);
+     if (addresses.empty()) continue;
+ 
+@@ -198,7 +215,7 @@ void CoreRpcSynchronizer::BlockchainSync(
+ 
+     auto txs = storage_->GetTransactions(chain, wallet_id, 1000, 0);
+     for (auto a = addresses.rbegin(); a != addresses.rend(); ++a) {
+-      if (stopped) return;
++      if (stopped) return false;
+       auto address = *a;
+       json utxos;
+       for (auto&& utxo : all_utxos) {
+@@ -215,7 +232,7 @@ void CoreRpcSynchronizer::BlockchainSync(
+ 
+         bool found = false;
+         for (auto&& tx : txs) {
+-          if (stopped) return;
++          if (stopped) return false;
+           if (tx.get_txid() == tx_id) {
+             if (tx.get_status() != TransactionStatus::CONFIRMED && height > 0) {
+               auto tx = client_->GetTransaction(tx_id);
+@@ -248,13 +265,15 @@ void CoreRpcSynchronizer::BlockchainSync(
+     balances_listener_(wallet_id, balance, unconfirmed_balance);
+   }
+ 
+-  if (stopped) return;
++  if (stopped) return false;
+   if (!descriptors.empty()) {
+     connection_listener_(ConnectionStatus::SYNCING, 0);
+     client_->ImportDescriptors(descriptors.dump());
+   } else {
+     connection_listener_(ConnectionStatus::ONLINE, 100);
++    return true;
+   }
++  return false;
+ }
+ 
+ std::vector<UnspentOutput> CoreRpcSynchronizer::ListUnspent(
+diff --git a/src/backend/corerpc/synchronizer.h b/src/backend/corerpc/synchronizer.h
+index 6eb5260..c8dc804 100644
+--- a/src/backend/corerpc/synchronizer.h
++++ b/src/backend/corerpc/synchronizer.h
+@@ -18,6 +18,7 @@
+ #ifndef NUNCHUK_CORERPC_SYNCHRONIZER_H
+ #define NUNCHUK_CORERPC_SYNCHRONIZER_H
+ 
++#include <atomic>
+ #include <boost/asio.hpp>
+ #include <backend/synchronizer.h>
+ #include <backend/corerpc/client.h>
+@@ -52,6 +53,7 @@ class CoreRpcSynchronizer : public Synchronizer {
+   void Run() override;
+ 
+  private:
++  bool SyncOnce();
+   bool IsRpcReady();
+   void CreateOrLoadWallet();
+   void BlockchainSync(const boost::system::error_code& error);
+@@ -59,7 +61,7 @@ class CoreRpcSynchronizer : public Synchronizer {
+   std::unique_ptr<CoreRpcClient> client_;
+   boost::posix_time::seconds interval_;
+   boost::asio::deadline_timer timer_;
+-  bool stopped = false;
++  std::atomic<bool> stopped{false};
+ };
+ 
+ }  // namespace nunchuk

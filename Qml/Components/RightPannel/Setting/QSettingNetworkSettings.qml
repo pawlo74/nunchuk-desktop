@@ -18,6 +18,7 @@
  *                                                                        *
  **************************************************************************/
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Controls
 import Qt5Compat.GraphicalEffects
 import Qt.labs.platform 1.1
@@ -35,6 +36,18 @@ import "./../../customizes/Buttons"
 import "../../../../localization/STR_QML.js" as STR
 
 Item {
+    function rpcPort(chain) {
+        if (chain === NUNCHUCKTYPE.MAIN) return 8332
+        if (chain === NUNCHUCKTYPE.SIGNET) return 38332
+        return 18332
+    }
+    function selectNetwork(chain) {
+        const previous = devselection.primaryServer
+        const useDefault = Number(corerpcport.textInputted) === rpcPort(previous)
+        devselection.primaryServer = chain
+        if (useDefault) corerpcport.textInputted = String(rpcPort(chain))
+    }
+
     readonly property bool anyChanged: servernodeselection.anyChanged
                               || devselection.anyChanged
                               || corerpcinputdata.anyChanged
@@ -114,7 +127,7 @@ Item {
                     placeholderText: STR.STR_QML_173
                     textOutput: devselection.mainnetServer
                     showArrow: true
-                    onButtonClicked: { devselection.primaryServer = NUNCHUCKTYPE.MAIN }
+                    onButtonClicked: { selectNetwork(NUNCHUCKTYPE.MAIN) }
                     onButtonArrowClicked: {
                         QMLHandle.sendEvent(EVT.EVT_SELECT_SERVER_REQUEST)
                     }
@@ -125,7 +138,7 @@ Item {
                     selected: (devselection.primaryServer === NUNCHUCKTYPE.TESTNET)
                     placeholderText: STR.STR_QML_174
                     textOutput: devselection.testnetServer
-                    onButtonClicked: { devselection.primaryServer = NUNCHUCKTYPE.TESTNET }
+                    onButtonClicked: { selectNetwork(NUNCHUCKTYPE.TESTNET) }
                 }
                 QRadioButtonTypeB {
                     id: signetsever
@@ -133,7 +146,7 @@ Item {
                     selected: (devselection.primaryServer === NUNCHUCKTYPE.SIGNET)
                     placeholderText: STR.STR_QML_583
                     textOutput: devselection.signetServer
-                    onButtonClicked: { devselection.primaryServer = NUNCHUCKTYPE.SIGNET }
+                    onButtonClicked: { selectNetwork(NUNCHUCKTYPE.SIGNET) }
                     visible: SIGNET_SERVER != ""
                 }
                 property bool anyChanged: (AppSetting.primaryServer !== devselection.primaryServer)
@@ -142,7 +155,7 @@ Item {
                                           || (AppSetting.signetServer !== signetsever.textOutput)
                 function applySettings(){
                     AppSetting.primaryServer = devselection.primaryServer
-                    AppSetting.setMainnetServer(networkSave)
+                    if (networkSave) AppSetting.setMainnetServer(networkSave)
                     AppSetting.testnetServer = testnetsever.textOutput
                     AppSetting.signetServer = signetsever.textOutput
                 }
@@ -221,6 +234,32 @@ Item {
                 visible: corerpcSwitcher.switchOn
                 enabled: visible
                 spacing: 10
+                QText {
+                    id: rpcStatus
+                    width: 627
+                    visible: text.length > 0
+                    text: LabRpc.error || (LabRpc.scan >= 0
+                           ? "Connected to Bitcoin Core. Scanning nunchuk-lab: " + (LabRpc.scan === 0 ? "<1" : LabRpc.scan) + "%"
+                           : "")
+                    textFormat: Text.PlainText
+                    color: LabRpc.error ? "#A22916" : "#00645F"
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                }
+                Row {
+                    spacing: 16
+                    Repeater {
+                        model: [{name: "Mainnet", chain: NUNCHUCKTYPE.MAIN},
+                                {name: "Testnet", chain: NUNCHUCKTYPE.TESTNET},
+                                {name: "Signet", chain: NUNCHUCKTYPE.SIGNET}]
+                        delegate: Controls.RadioButton {
+                            required property var modelData
+                            text: modelData.name
+                            checked: devselection.primaryServer === modelData.chain
+                            onClicked: selectNetwork(modelData.chain)
+                        }
+                    }
+                }
                 QText {
                     id: waringtit
                     width: 627
@@ -452,7 +491,7 @@ Item {
             function resetNetworkSettings() {
                 AppSetting.resetNetworkSetting(true)
                 corerpcSwitcher.switchOn = false
-                devselection.primaryServer = NUNCHUCKTYPE.MAIN
+                devselection.primaryServer = NUNCHUCKTYPE.TESTNET
                 mainnetsever.textOutput = AppSetting.mainnetServer.name
                 testnetsever.textOutput = AppSetting.testnetServer
                 signetsever.textOutput  = AppSetting.signetServer
@@ -460,7 +499,7 @@ Item {
                 streamLinkText.textInputted = "https://explorer.bc-2.jp/"
 
                 corerpcaddress.textInputted = "127.0.0.1"
-                corerpcport.textInputted = "8332"
+                corerpcport.textInputted = "18332"
                 corerpcproxyname.textInputted = ""
                 corerpcproxypassword.textInputted = ""
 

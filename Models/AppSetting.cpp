@@ -728,6 +728,13 @@ int AppSetting::coreRPCPort()
     else{
         NunchukSettings::setValue("coreRPCPort", coreRPCPort_);
     }
+    // Migrate the former Testnet default left behind after changing networks.
+    const auto chain = static_cast<Chain>(primaryServer());
+    const int standard = chain == Chain::MAIN ? 8332 : chain == Chain::SIGNET ? 38332 : 18332;
+    if (!NunchukSettings::contains("labRpcPortMigrated")) {
+        if (coreRPCPort_ == 18332 && standard != 18332) setCoreRPCPort(standard);
+        NunchukSettings::setValue("labRpcPortMigrated", true);
+    }
     return coreRPCPort_;
 }
 

@@ -18,7 +18,7 @@
  *                                                                        *
  **************************************************************************/
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls as Controls
 import Qt5Compat.GraphicalEffects
 import Qt.labs.platform 1.1
 import HMIEVENTS 1.0
@@ -45,22 +45,74 @@ Item {
             font.weight: Font.Bold
             text: STR.STR_QML_742
         }
-        Item {
+        Controls.TextField {
+            id: search
+            objectName: "currencySearch"
             width: 627
-            height: 750
-            QComboBoxIndex {
-                id: currencies
-                currentIndex: ProfileSetting.currencyIndex
-                width: 627
-                height: 48
-                model: ProfileSetting.currencies
-                textRole: "displayName"
-                onActivated: {
-                    if (ProfileSetting.currencies.length > 0 && currentIndex >=0) {
-                        var item = ProfileSetting.currencies[currentIndex]
-                        ProfileSetting.setCurrency(item.currency)
-                    }
+            height: 46
+            placeholderText: qsTr("Search currency by name or code (e.g. GBP, PLN)")
+            selectByMouse: true
+            leftPadding: 14
+            rightPadding: 50
+            font.pixelSize: 16
+            color: "#031F2B"
+            placeholderTextColor: "#667681"
+            background: Rectangle {
+                radius: 8
+                border.color: search.activeFocus ? "#007C76" : "#C6CFD3"
+            }
+            Controls.ToolButton {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: "×"
+                visible: search.text.length > 0
+                Accessible.name: qsTr("Clear search")
+                onClicked: { search.clear(); search.forceActiveFocus() }
+            }
+            onTextChanged: results.positionViewAtBeginning()
+            onAccepted: {
+                const exact = results.model.find(c => c.currency.toLowerCase() === text.trim().toLowerCase())
+                if (exact) ProfileSetting.setCurrency(exact.currency)
+                else if (results.count === 1) ProfileSetting.setCurrency(results.model[0].currency)
+            }
+        }
+        ListView {
+            id: results
+            objectName: "currencyResults"
+            width: 627
+            height: Math.max(100, parent.height - y - 20)
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            Controls.ScrollBar.vertical: Controls.ScrollBar {}
+            readonly property string selectedCode: ProfileSetting.currencies[ProfileSetting.currencyIndex]?.currency ?? ""
+            model: {
+                const term = search.text.trim().toLowerCase()
+                return ProfileSetting.currencies.filter(c => c.displayName.toLowerCase().includes(term))
+            }
+            delegate: Controls.ItemDelegate {
+                required property var modelData
+                width: results.width - 16
+                height: 44
+                readonly property bool chosen: modelData.currency === results.selectedCode
+                contentItem: Text {
+                    text: (chosen ? "✓  " : "") + modelData.displayName
+                    color: chosen ? "#00645F" : "#031F2B"
+                    font.pixelSize: 16
+                    font.bold: chosen
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
                 }
+                background: Rectangle {
+                    radius: 6
+                    color: parent.chosen ? "#DCF4EF" : parent.hovered ? "#F1F4F5" : "transparent"
+                }
+                onClicked: ProfileSetting.setCurrency(modelData.currency)
+            }
+            Text {
+                visible: results.count === 0
+                text: qsTr("No matching currencies")
+                color: "#667681"
+                font.pixelSize: 15
             }
         }
     }

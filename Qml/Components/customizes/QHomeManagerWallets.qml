@@ -257,7 +257,14 @@ Rectangle {
                 width: label.paintedWidth + 12 + 20 + 6
                 height: 24
                 radius: 20
+                property string issue: AppSetting.enableCoreRPC ? LabRpc.error : ""
+                HoverHandler { id: rpcHover }
+                ToolTip.visible: rpcHover.hovered && issue.length > 0
+                ToolTip.text: issue
                 label.text: {
+                    if (issue.length > 0) return "RPC error"
+                    if (AppSetting.enableCoreRPC && LabRpc.scan >= 0)
+                        return LabRpc.scan === 0 ? "Scanning <1%" : "Scanning " + LabRpc.scan + "%"
                     var mode = "";
                     switch(AppSetting.connectionState){
                     case NUNCHUCKTYPE.OFFLINE: mode = STR.STR_QML_612; break;

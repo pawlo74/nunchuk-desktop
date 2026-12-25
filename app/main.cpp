@@ -17,7 +17,14 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.  *
  *                                                                        *
  **************************************************************************/
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <qt_windows.h>
+#endif
 #include <QApplication>
+#include "LabPassword.h"
 #include <QGuiApplication>
 #include <QMessageBox>
 #include <QQmlApplicationEngine>
@@ -49,6 +56,9 @@
 #include "QPDFPrinter.h"
 #include "app/AppRegister.h"
 
+#include <QLockFile>
+#include <QStandardPaths>
+#include <QQmlPropertyMap>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
@@ -256,6 +266,24 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationName("NunchukLabClient");
     QCoreApplication::setApplicationVersion("2.9.6");
 
+    const QString labDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (labDir.isEmpty() || !QDir().mkpath(labDir)) return 1;
+    QLockFile labLock(QDir(labDir).filePath("instance.lock"));
+    labLock.setStaleLockTime(0);
+    bool restarting = false;
+    for (int i = 1; i < argc; ++i) restarting |= QByteArray(argv[i]) == "--lab-restart";
+    if (!labLock.tryLock(restarting ? 30000 : 0)) {
+#ifdef Q_OS_WIN
+        if (HWND previous = FindWindowW(nullptr, L"Nunchuk Lab [TEST] 2.9.6")) {
+            if (IsIconic(previous)) ShowWindow(previous, SW_RESTORE);
+            SetForegroundWindow(previous);
+        } else {
+            MessageBoxW(nullptr, L"Nunchuk Lab is starting or the profile is locked.",
+                        L"Nunchuk Lab", MB_OK | MB_ICONINFORMATION);
+        }
+#endif
+        return 1;
+    }
     double scale_factor = calculateScaleFactor();
     // static char  qt_arg[] = "";
     // static char* qt_argv = qt_arg;
@@ -299,6 +327,11 @@ int main(int argc, char* argv[])
     DBG_INFO << "Runtime version:" << QSslSocket::sslLibraryVersionString();
     DBG_INFO << "Support SSL:" << QSslSocket::supportsSsl();
 
+    const bool quitLast = appNunchuk.quitOnLastWindowClosed();
+    appNunchuk.setQuitOnLastWindowClosed(false);
+    if (!LabVault::prompt({QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)},
+                          appNunchuk.arguments().contains("--lab-password"))) return 0;
+    appNunchuk.setQuitOnLastWindowClosed(quitLast);
     Draco::instance();
     AppModel::instance();
     QWalletManagement::instance();
@@ -382,6 +415,12 @@ int main(int argc, char* argv[])
     QEventProcessor::instance()->setContextProperty("GuestMigration", QVariant::fromValue(QGuestMigration::instance()));
     app::registerContextProperty();
     app::registerViewModels();
+    auto *rpc = new QQmlPropertyMap(&appNunchuk);
+    rpc->insert("error", QString());
+    rpc->insert("scan", -1);
+    rpc->insert("passwordEnabled", !labDatabaseKey().isEmpty());
+    appNunchuk.setProperty("labRpc", QVariant::fromValue(static_cast<QObject*>(rpc)));
+    QEventProcessor::instance()->setContextProperty("LabRpc", QVariant::fromValue(rpc));
     QEventProcessor::instance()->completed();
     const bool showLogin = QCoreApplication::arguments().contains(QStringLiteral("--login"));
     QEventProcessor::instance()->sendEvent(showLogin ? E::EVT_STARTING_APPLICATION_ONLINEMODE

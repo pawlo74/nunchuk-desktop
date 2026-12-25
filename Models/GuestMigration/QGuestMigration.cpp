@@ -1,3 +1,4 @@
+#include "../../app/LabSession.h"
 #include "QGuestMigration.h"
 #include <algorithm>
 #include <QApplication>
@@ -159,7 +160,7 @@ void QGuestMigration::refresh()
             accountHasData = hasAnyFile(QDir(accChain).filePath("wallets"))
                              || hasAnyFile(QDir(accChain).filePath("signers"));
         }
-        can = (wallets + keys) > 0 && !accountHasData;
+        can = labDatabaseKey().isEmpty() && (wallets + keys) > 0 && !accountHasData;
     }
     if (m_walletCount != wallets || m_keyCount != keys || m_canMigrate != can) {
         m_walletCount = wallets;
