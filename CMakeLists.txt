@@ -223,7 +223,51 @@ endif()
 
 # Compile options
 target_compile_definitions(${PROJECT_NAME} PRIVATE USE_KEYCHAIN)
-target_compile_options(${PROJECT_NAME} PRIVATE -Wall)
+if(MSVC)
+    # MSVC maps -Wall to every warning (600k lines per build); /W3 is already set.
+    # Precompile only heavy headers that rarely change: editing one rebuilds everything.
+    target_precompile_headers(${PROJECT_NAME} PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<atomic$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<functional$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<map$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<QtCore$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<QtGui$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<QtNetwork$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<QtConcurrent$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<QtQml$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<QtQuick$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<QApplication$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<QSqlDatabase$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<QSqlError$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<openssl/evp.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<openssl/rand.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<nunchuk.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<utils/bip32.hpp$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<utils/rfc2440.hpp$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<miniscript/compiler.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<connection.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<room.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<ssosession.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<user.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<uriresolver.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<events/encryptionevent.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<events/redactionevent.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<events/roomavatarevent.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<events/roomcreateevent.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<events/roommemberevent.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<events/roommessageevent.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<events/roomcanonicalaliasevent.h$<ANGLE-R>>"
+        "$<$<COMPILE_LANGUAGE:CXX>:<events/simplestateevents.h$<ANGLE-R>>"
+    )
+    # These define WIN32_LEAN_AND_MEAN/NOMINMAX before their first include.
+    set_source_files_properties(app/main.cpp ifaces/bridgeifaces.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+else()
+    target_compile_options(${PROJECT_NAME} PRIVATE -Wall)
+endif()
 if (NOT WIN32)
     target_compile_options(${PROJECT_NAME} PRIVATE -Werror=return-type)
 endif()
