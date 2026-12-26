@@ -3169,6 +3169,7 @@ bool bridge::IsSignerUsedInWallets(const QString& mastersigner_id, const nunchuk
 
 void bridge::StartConsumeGroupEvent()
 {
+    if (qUtils::accessToken().isEmpty()) return;
     QtConcurrent::run([]() {
         QWarningMessage msg;
         DBG_INFO << "CONSUME START";
@@ -3187,6 +3188,8 @@ void bridge::StopConsumeGroupEvent()
 
 void bridge::EnableGroupWallet()
 {
+    // Guests have no server-side groups, so never register this device.
+    if (qUtils::accessToken().isEmpty()) return;
     // TBD
     QtConcurrent::run([]() {
         QWarningMessage msg;
@@ -3385,6 +3388,7 @@ int bridge::GetUnreadMessagesCount(const QString &walletId)
 
 QString bridge::GetGroupDeviceUID()
 {
+    if (qUtils::accessToken().isEmpty()) return {};
     QWarningMessage msg;
     return QString::fromStdString(nunchukiface::instance()->GetGroupDeviceUID(msg));
 }

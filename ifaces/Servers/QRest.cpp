@@ -19,6 +19,7 @@
  **************************************************************************/
 
 #include "QRest.h"
+#include "../../app/LabPrivacy.h"
 #include "AppModel.h"
 #include "QOutlog.h"
 #include "ifaces/qUtils.h"
@@ -81,6 +82,13 @@ void applyAuthorizationHeader(QNetworkRequest &request, const QString &token)
 {
     if (!token.isEmpty()) {
         request.setRawHeader("Authorization", QString("Bearer %1").arg(token).toLocal8Bit());
+    }
+}
+
+void applyDeviceId(QNetworkRequest &request, const QString &token, const QByteArray &id)
+{
+    if (LabPrivacy::maySendDeviceId(request.url(), !token.isEmpty())) {
+        request.setRawHeader("x-nc-device-id", id);
     }
 }
 
@@ -171,7 +179,7 @@ QJsonObject QRest::postSync(const QString &cmd, QJsonObject data, int& reply_cod
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -240,7 +248,7 @@ QJsonObject QRest::postSync(const QString &cmd, QMap<QString, QString> paramsQue
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -302,7 +310,7 @@ QJsonObject QRest::postMultiPartSync(const QString &cmd, QMap<QString, QVariant>
     QNetworkRequest requester_(QUrl::fromUserInput(command));
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -389,7 +397,7 @@ QJsonObject QRest::postMultiPartSync(const QString &cmd, QMap<QString, QString> 
     QNetworkRequest requester_(url);
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -555,7 +563,7 @@ QJsonObject QRest::doPostSync(const QString &cmd, QJsonObject data, int &reply_c
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -624,7 +632,7 @@ QJsonObject QRest::doPostSync(const QString &cmd, QMap<QString, QString> paramsQ
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -686,7 +694,7 @@ QJsonObject QRest::doPostMultiPartSync(const QString &cmd, QMap<QString, QVarian
     QNetworkRequest requester_(QUrl::fromUserInput(command));
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -773,7 +781,7 @@ QJsonObject QRest::doPostMultiPartSync(const QString &cmd, QMap<QString, QString
     QNetworkRequest requester_(url);
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -865,7 +873,7 @@ QJsonObject QRest::doGetSync(const QString &cmd, QJsonObject paramsQuery, int &r
     applyAuthorizationHeader(requester_, authToken);
     requester_.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -946,7 +954,7 @@ QJsonObject QRest::doGetSync(const QString &cmd, QMap<QString, QString> paramsHe
     applyAuthorizationHeader(requester_, authToken);
     requester_.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -1021,7 +1029,7 @@ QJsonObject QRest::doPutSync(const QString &cmd, QJsonObject data, int &reply_co
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -1091,7 +1099,7 @@ QJsonObject QRest::doPutSync(const QString &cmd, QMap<QString, QString> paramsQu
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -1156,7 +1164,7 @@ QJsonObject QRest::doDeleteSync(const QString &cmd, QJsonObject data, int &reply
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());
@@ -1227,7 +1235,7 @@ QJsonObject QRest::doDeleteSync(const QString &cmd, QMap<QString, QString> param
     applyAuthorizationHeader(requester_, dracoToken());
     requester_.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     requester_.setRawHeader("Connection", "keep-alive");
-    requester_.setRawHeader("x-nc-device-id", machineUniqueId());
+    applyDeviceId(requester_, dracoToken(), machineUniqueId());
     requester_.setRawHeader("x-nc-app-version", qApp->applicationVersion().toUtf8());
     requester_.setRawHeader("x-nc-device-class", "Desktop");
     requester_.setRawHeader("x-nc-os-name", QSysInfo::productType().toUtf8());

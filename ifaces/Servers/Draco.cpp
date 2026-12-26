@@ -862,6 +862,7 @@ void Draco::changePassword(const QString& oldpassword, const QString& newpasswor
 bool Draco::getMe()
 {
     bool ret = false;
+    if (dracoToken().isEmpty()) return ret;  // guest: there is no account to ask about
     int     reply_code = -1;
     QString reply_msg  = "";
     DracoUser user;
