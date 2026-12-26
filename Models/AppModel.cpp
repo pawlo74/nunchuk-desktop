@@ -1137,6 +1137,13 @@ void AppModel::setWalletInfo(const QWalletPtr &d, bool force)
     bool allow = force || !qUtils::strCompare(d.data()->walletId(), m_walletInfo->walletId());
     bool isNewWallet = !qUtils::strCompare(d.data()->walletId(), m_walletInfo->walletId());
     if(d && allow){
+        if (!isNewWallet && m_walletInfo && m_walletInfo.data() != d.data()) {
+            // The same wallet was reloaded: keep the coin view and the chosen coins.
+            d->setIsViewCoinShow(m_walletInfo->isViewCoinShow());
+            d->setUtxoList(m_walletInfo->utxoListPtr());
+            d->setSearchText(m_walletInfo->searchText());
+            d->setFixedInputCoins(m_walletInfo->fixedInputCoins());
+        }
         m_walletInfo = d;
         if(m_walletInfo){
             QString wallet_id = m_walletInfo.data()->walletId();

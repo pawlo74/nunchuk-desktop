@@ -39,6 +39,8 @@ QOnScreenContentTypeB {
     height: popupHeight
     anchors.centerIn: parent
     label.text: STR.STR_QML_1425
+    property int coinCount: 0
+    Component.onCompleted: coinCount = walletInfo.utxoList.selectedCount
     onCloseClicked: closeTo(NUNCHUCKTYPE.CURRENT_TAB)
     extraHeader: Item{}
     content: Item {
@@ -94,6 +96,7 @@ QOnScreenContentTypeB {
                 var destinationObj = {
                     "destinationList"    : saved,
                     "destinationMemo"    : _note.textInputted,
+                    "selectedCoinCount"  : _context.coinCount,
                     "use_script_path"    : use_script_path,
                     "use_keyset_index"   : keyset_index,
                 };
@@ -110,7 +113,8 @@ QOnScreenContentTypeB {
             saved[0] = savedObj
             var destinationObj = {
                 "destinationList"    : saved,
-                "destinationMemo"    : _note.textInputted
+                "destinationMemo"    : _note.textInputted,
+                "selectedCoinCount"  : _context.coinCount
             };
             walletInfo.requestConsolidateMakeTransaction(destinationObj)
         }

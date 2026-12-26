@@ -25,6 +25,7 @@
 #include "Chats/ClientController.h"
 #include "localization/STR_CPP.h"
 #include "Servers/Draco.h"
+#include "../app/LabCoins.h"
 
 void SCR_CREATE_TRANSACTION_Entry(QVariant msg) {
     AppModel::instance()->startGetEstimatedFee();
@@ -149,6 +150,14 @@ void EVT_CREATE_TRANSACTION_SIGN_REQUEST_HANDLER(QVariant msg) {
                         inputs_in->addUTXO(it.data()->getUnspentOutput());
                     }
                 }
+            }
+
+            // Never let the library replace missing coins with others.
+            if (msg.toMap().value("unUseAddress").toString().isEmpty()
+                && !LabCoins::complete((int)transaction->nunchukTransaction().get_inputs().size(), inputs_in->count())) {
+                AppModel::instance()->showToast(-1, "The coins of this transaction have changed. Please create it again.",
+                                                EWARNING::WarningType::ERROR_MSG);
+                return;
             }
 
             QMap<QString, qint64> outputs;

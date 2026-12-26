@@ -41,10 +41,16 @@ Item {
     property var    walletInfo: AppModel.walletInfo
     property var    transactionInfo: AppModel.transactionInfo
     property bool   sendCoinSelected: false
+    property int    sendCoinCount: 0
     property var    totalAmount: sendRoot.sendCoinSelected ? walletInfo.utxoList.amountDisplay : walletInfo.walletBalance
     property var    totalAmountSats: sendRoot.sendCoinSelected ? walletInfo.utxoList.amountSats : walletInfo.walletBalanceSats
 
-    Component.onCompleted: requestFilterOutWallet()
+    Component.onCompleted: {
+        // Coming back from the summary: the coins are still chosen.
+        sendCoinCount = walletInfo.utxoList.selectedCount
+        sendCoinSelected = sendCoinCount > 0
+        requestFilterOutWallet()
+    }
     QOnScreenContent {
         id: contenCenter
         width: popupWidth
@@ -389,7 +395,8 @@ Item {
                         }
                         var destinationObj = {
                             "destinationList"    : saved,
-                            "destinationMemo"    : memo.textInputted
+                            "destinationMemo"    : memo.textInputted,
+                            "selectedCoinCount"  : sendRoot.sendCoinSelected ? sendRoot.sendCoinCount : 0
                         };
                         createTxBusyBox.open()
                         timerCreateTx.destinationData = destinationObj
@@ -1184,6 +1191,7 @@ Item {
                                "onCurrency": destination.itemAt(0).onCurrency
                           })
         destination.itemAt(0).setFavoriteInput(inputObject)
+        sendRoot.sendCoinCount = walletInfo.utxoList.selectedCount
         sendRoot.sendCoinSelected = true
     }
     function containAddress(address) {

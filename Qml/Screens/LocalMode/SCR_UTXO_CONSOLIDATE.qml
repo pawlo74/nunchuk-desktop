@@ -39,7 +39,9 @@ import "../../../localization/STR_QML.js" as STR
 
 QScreen {
     property var    transactionInfo: AppModel.transactionInfo
+    property int coinCount: 0
     Component.onCompleted: {
+        coinCount = AppModel.walletInfo.utxoList.selectedCount
         requestConsolidateProcess()
         requestFilterOutWallet()
     }
@@ -289,7 +291,8 @@ QScreen {
                         }
                         var destinationObj = {
                             "destinationList"    : saved,
-                            "destinationMemo"    : memo.textInputted
+                            "destinationMemo"    : memo.textInputted,
+                            "selectedCoinCount"  : coinCount
                         };
                         createTxBusyBox.open()
                         timerCreateTx.destinationData = destinationObj

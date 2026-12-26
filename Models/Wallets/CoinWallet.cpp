@@ -19,6 +19,12 @@ static void sortCoinsByDefault(QUTXOListModel *coins, bool byAge)
     }
 }
 
+static void showCoinsChanged()
+{
+    AppModel::instance()->showToast(-1, "The selected coins have changed. Please select them again in View coins.",
+                                    EWARNING::WarningType::ERROR_MSG);
+}
+
 CoinWallet::CoinWallet(const nunchuk::Wallet &w) :
     ReplacedWallet{w},
     m_utxoList(QUTXOListModelPtr(new QUTXOListModel(walletId()))),
@@ -123,7 +129,9 @@ void CoinWallet::RequestGetCoins()
     QThreadForwarder::instance()->forwardInQueuedConnection([this, wallet_id](){
         QUTXOListModelPtr utxos = bridge::nunchukGetUnspentOutputs(wallet_id);
         if(utxos){
-            if (m_reuse) {
+            // The selection survives every refresh; it is cleared only on purpose.
+            {
+                const bool background = m_reuse;
                 setReuse(false);
                 std::map<std::pair<QString, int>, QUTXOPtr> before;
                 for (auto old_utxo : m_utxoList->fullList()) {
@@ -143,7 +151,7 @@ void CoinWallet::RequestGetCoins()
                         new_utxo->setSelected(it->second->selected());
                     }
                 }
-                if (unchanged) {
+                if (background && unchanged) {
                     // Same coins: keep the list with its order, selection and scroll position.
                     m_utxoList->notifyUnitChanged();
                     return;
@@ -1400,6 +1408,24 @@ bool CoinWallet::CreateDraftTransaction(int successEvtID, const QVariant &msg)
     AppModel::instance()->setDestinationList(destinationList);
 
     QUTXOListModelPtr inputs = GetUtxoListSelected();
+    if (draftTransactionInput.contains("selectedCoinCount")) {
+        const int chosen = draftTransactionInput.value("selectedCoinCount").toInt();
+        if (!LabCoins::complete(chosen, inputs->count())) {
+            showCoinsChanged();
+            return false;
+        }
+        if (chosen <= 0) {
+            inputs->clearAll();
+        }
+    }
+    // Keep the chosen coins when the summary screen changes the fee.
+    const bool fixedInputs = inputs->count() > 0;
+    const auto openSummary = [this, successEvtID, fixedInputs]() {
+        setFixedInputCoins(fixedInputs);
+        QVariantMap context;
+        context["preserveFixedInputCoins"] = fixedInputs;
+        QEventProcessor::instance()->sendEvent(successEvtID, context);
+    };
     qint64 totalAmountInputSelected = inputs->amountSats();
     DBG_INFO << totalAmountTotal << totalAmountInputSelected << walletInfo->balanceSats();
 
@@ -1454,7 +1480,7 @@ bool CoinWallet::CreateDraftTransaction(int successEvtID, const QVariant &msg)
                 AppModel::instance()->transactionInfo()->setMemo(memo);
                 AppModel::instance()->transactionInfo()->setUseScriptPath(use_script_path);
                 AppModel::instance()->transactionInfo()->setSigningPathSelected(selectedSigningPath);
-                QEventProcessor::instance()->sendEvent(successEvtID);
+                openSummary();
             }
             else {
                 AppModel::instance()->showToast(msgwarning.code(), msgwarning.what(), (EWARNING::WarningType)msgwarning.type());
@@ -1540,7 +1566,7 @@ bool CoinWallet::CreateDraftTransaction(int successEvtID, const QVariant &msg)
                 }
             }
 #endif
-            QEventProcessor::instance()->sendEvent(successEvtID);
+            openSummary();
             return true;
         }
         else {
@@ -1570,6 +1596,11 @@ bool CoinWallet::UpdateDraftTransaction(const QVariant &msg)
                         fixedInputs->addUTXO(input->getUnspentOutput());
                     }
                 }
+            }
+            if (fixedInputs->count() == 0
+                || !LabCoins::complete((int)trans->nunchukTransaction().get_inputs().size(), fixedInputs->count())) {
+                showCoinsChanged();
+                return false;
             }
             inputs = fixedInputs;
         } else {

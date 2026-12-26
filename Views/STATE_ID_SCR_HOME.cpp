@@ -175,10 +175,14 @@ void EVT_HOME_SEND_REQUEST_HANDLER(QVariant msg) {
         QString rollover_address = msg.toString();
         if (rollover_address != "" && rollover_address != "selected") {
             w->setTranReplace(true);
+            w->utxoList()->selectAll(false);
             timeoutHandler(100, [=]() { emit AppModel::instance() -> walletInfo()->rollOverProcess(rollover_address); });
             w->RequestGetCoins();
         } else {
             w->setTranReplace(false);
+            if (msg.toString() != "selected") {
+                w->utxoList()->selectAll(false);
+            }
             w->setReuse(msg.toString() == "selected"); // w->unUseAddress();//
             w->RequestGetCoins();
             timeoutHandler(100, [=]() {
