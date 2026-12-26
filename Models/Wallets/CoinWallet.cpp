@@ -5,6 +5,19 @@
 #include "Servers/Byzantine.h"
 #include "QThreadForwarder.h"
 #include "localization/STR_CPP.h"
+#include "../../app/LabCoins.h"
+#include <map>
+
+// Smallest coin first, unless a miniscript wallet is sorted by coin age.
+static void sortCoinsByDefault(QUTXOListModel *coins, bool byAge)
+{
+    if (byAge) {
+        coins->requestSort(QUTXOListModel::UTXORoles::utxo_blocktime_role, Qt::DescendingOrder);
+    }
+    else {
+        coins->requestSort(QUTXOListModel::UTXORoles::utxo_amount_role, Qt::AscendingOrder);
+    }
+}
 
 CoinWallet::CoinWallet(const nunchuk::Wallet &w) :
     ReplacedWallet{w},
@@ -29,6 +42,10 @@ void CoinWallet::setIsViewCoinShow(bool newIsViewCoinShow)
     }
     m_isViewCoinShow = newIsViewCoinShow;
     if (m_isViewCoinShow) {
+        // Refreshes keep the search and filter, so start each visit without them.
+        setSearchText("");
+        utxoList()->clearAllFilter();
+        sortCoinsByDefault(utxoList(), walletType() == (int)nunchuk::WalletType::MINISCRIPT && sortByCoinAge());
         RequestGetCoins();
         utxoList()->selectAll(false);
     }
@@ -59,13 +76,9 @@ QUTXOListModelPtr CoinWallet::utxoListPtr()
 void CoinWallet::setUtxoList(const QUTXOListModelPtr &utxoList)
 {
     m_utxoList = utxoList;
-    if (m_utxoList && walletType() == (int)nunchuk::WalletType::MINISCRIPT) {
-        if(AppModel::instance()->walletInfo()->sortByCoinAge()){
-            m_utxoList.data()->requestSort(QUTXOListModel::UTXORoles::utxo_blocktime_role, Qt::DescendingOrder);
-        }
-        else {
-            m_utxoList.data()->requestSort(QUTXOListModel::UTXORoles::utxo_amount_role, Qt::DescendingOrder);
-        }
+    // A filter restored by RequestGetCoins has already sorted the list.
+    if (m_utxoList && !m_utxoList->isFiltered()) {
+        sortCoinsByDefault(m_utxoList.data(), walletType() == (int)nunchuk::WalletType::MINISCRIPT && sortByCoinAge());
     }
     emit utxoListChanged();
 }
@@ -111,14 +124,37 @@ void CoinWallet::RequestGetCoins()
         QUTXOListModelPtr utxos = bridge::nunchukGetUnspentOutputs(wallet_id);
         if(utxos){
             if (m_reuse) {
+                setReuse(false);
+                std::map<std::pair<QString, int>, QUTXOPtr> before;
                 for (auto old_utxo : m_utxoList->fullList()) {
-                    for (auto new_utxo : utxos->fullList()) {
-                        if (old_utxo->txid() == new_utxo->txid()) {
-                            new_utxo->setSelected(old_utxo->selected());
-                        }
+                    before[{old_utxo->txid(), old_utxo->vout()}] = old_utxo;
+                }
+                bool unchanged = m_utxoList->count() > 0 && m_utxoList->count() == utxos->count();
+                for (auto new_utxo : utxos->fullList()) {
+                    auto it = before.find({new_utxo->txid(), new_utxo->vout()});
+                    if (it == before.end()) {
+                        unchanged = false;
+                        continue;
+                    }
+                    const auto old_coin = it->second->getUnspentOutput();
+                    const auto new_coin = new_utxo->getUnspentOutput();
+                    unchanged = unchanged && LabCoins::same(old_coin, new_coin);
+                    if (LabCoins::keepSelection(old_coin, new_coin)) {
+                        new_utxo->setSelected(it->second->selected());
                     }
                 }
-                setReuse(false);
+                if (unchanged) {
+                    // Same coins: keep the list with its order, selection and scroll position.
+                    m_utxoList->notifyUnitChanged();
+                    return;
+                }
+            }
+            if (!m_searchText.isEmpty()) {
+                utxos->searchByString(m_searchText);
+            }
+            auto current = AppModel::instance()->walletInfo();
+            if (m_utxoList->isFiltered() && current && qUtils::strCompare(current->walletId(), wallet_id)) {
+                utxos->searchByFilter(m_utxoList->filter());
             }
             setUtxoList(utxos);
             if (!utxoInfoPtr().isNull()) {
@@ -765,6 +801,7 @@ bool CoinWallet::RequestCoinScreen(const QVariant &msg)
         m_coinCollections->setChecked({});
         m_utxoList->clearAllFilter();
         setSortByCoinAge(false);
+        sortCoinsByDefault(m_utxoList.data(), false);
     }
     else if (type == "view-locked-coins") {
         RequestLockedCoins();
@@ -894,11 +931,8 @@ void CoinWallet::GetCoinControlUserWallet()
         if((int)EWARNING::WarningType::NONE_MSG == msg.type()){
             if(ret){
                 DBG_INFO << "Success: > Request get new UTXOs";
-                // If user is actively editing multi-coin assignments, preserve their
-                // UTXO selections across this background-triggered RequestGetCoins().
-                if (coinFlow() == "edit-multi-coin-tags" || coinFlow() == "edit-multi-coin-collections") {
-                    setReuse(true);
-                }
+                // Preserve the selection across this background-triggered RequestGetCoins().
+                setReuse(true);
                 RequestGetCoins();
             }
             else{
@@ -928,11 +962,8 @@ void CoinWallet::GetCoinControlGroupWallet()
         if((int)EWARNING::WarningType::NONE_MSG == msg.type()){
             if(ret){
                 DBG_INFO << "Success: > Request get new UTXOs";
-                // If user is actively editing multi-coin assignments, preserve their
-                // UTXO selections across this background-triggered RequestGetCoins().
-                if (coinFlow() == "edit-multi-coin-tags" || coinFlow() == "edit-multi-coin-collections") {
-                    setReuse(true);
-                }
+                // Preserve the selection across this background-triggered RequestGetCoins().
+                setReuse(true);
                 RequestGetCoins();
             }
             else{

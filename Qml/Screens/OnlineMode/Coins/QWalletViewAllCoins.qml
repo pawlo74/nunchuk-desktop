@@ -107,7 +107,7 @@ Rectangle {
     MouseArea {
         anchors.fill: parent
         onClicked: {
-            if(isSearching) {
+            if(isSearching && !walletInfo.utxoList.isFiltered) {
                 isSearching = false
                 searchbox.text = ""
             }

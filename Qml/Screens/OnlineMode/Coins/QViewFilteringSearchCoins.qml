@@ -44,7 +44,8 @@ QOnScreenContentTypeB {
     property bool isCreateTag: false
     property var coinTags: walletInfo.coinTags
     property var coinCollections: walletInfo.coinCollections
-    property int radioSelect: _DESCENDING
+    property int defaultSort: _DESCENDING
+    property int radioSelect: defaultSort
     readonly property int _DESCENDING: 0
     readonly property int _ASCENDING: 1
     property string minAmount: ""
@@ -382,7 +383,7 @@ QOnScreenContentTypeB {
             isCleared = true
             _locked.checked = false
             _unlocked.checked = false
-            radioSelect = _DESCENDING
+            radioSelect = defaultSort
             minAmount = ""
             maxAmount = ""
             isCurrency = false

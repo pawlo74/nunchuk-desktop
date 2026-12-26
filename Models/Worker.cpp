@@ -1856,6 +1856,7 @@ void Controller::slotFinishBalanceChanged(const QString &id,
     Q_UNUSED(balance);
     if (auto currentWallet = AppModel::instance()->walletInfo();
         currentWallet && qUtils::strCompare(id, currentWallet->walletId())) {
+        currentWallet->setReuse(true);  // background refresh, keep the selection
         currentWallet->RequestGetCoins();
     }
 }

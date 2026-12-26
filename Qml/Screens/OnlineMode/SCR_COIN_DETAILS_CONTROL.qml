@@ -156,6 +156,7 @@ QScreen {
         id: _filter_Search_coins
         QViewFilteringSearchCoins {
             filterData: walletInfo.utxoList.filter
+            defaultSort: _ASCENDING
             includeLockedCoins: true
             onCloseClicked: {
                 closeTo(NUNCHUCKTYPE.CURRENT_TAB)

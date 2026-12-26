@@ -36,6 +36,7 @@ Rectangle {
     enabled: true
     radius: 44
     signal filterClicked()
+    property alias text: _search.text
 
     Item {
         width: 468
