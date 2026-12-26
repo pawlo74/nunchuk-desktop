@@ -75,21 +75,7 @@ QOnScreenContentTypeA {
         }
     }
     function urlActiveLink() {
-        var activeLink = "";
-        switch (AppSetting.primaryServer) {
-        case NUNCHUCKTYPE.MAIN:
-            activeLink = EXPLORER_MAINNET + transactionInfo.txid;
-            break;
-        case NUNCHUCKTYPE.TESTNET:
-            activeLink = EXPLORER_TESTNET + transactionInfo.txid;
-            break;
-        case NUNCHUCKTYPE.SIGNET:
-            activeLink = EXPLORER_SIGNNET + transactionInfo.txid;
-            break;
-        default:
-            break;
-        }
-        return activeLink;
+        return AppSetting.explorerTxUrl(transactionInfo.txid)
     }
     Connections {
         target: vm

@@ -18,6 +18,7 @@
  *                                                                        *
  **************************************************************************/
 #include "AppSetting.h"
+#include "../app/LabExplorer.h"
 #include "AppModel.h"
 #include "Servers/Draco.h"
 #include "QOutlog.h"
@@ -125,7 +126,7 @@ AppSetting::AppSetting() :
     coreRPCName_(""),
     coreRPCPassword_(""),
     enableSignetStream_(false),
-    signetStream_(EXPLORER_SIGNNET),
+    signetStream_(""),
     enableDebugMode_(false),
     enableMultiDeviceSync_(false),
     isStarted_(false),
@@ -180,7 +181,7 @@ void AppSetting::resetSetting()
     this->setCoreRPCPort(primaryServer_ == (int)Chain::TESTNET ? CORERPC_TESTNET_PORT : CORERPC_MAINNET_PORT);
     this->setCoreRPCName("");
     this->setCoreRPCPassword("");
-    this->setSignetStream(EXPLORER_SIGNNET);
+    this->setSignetStream("");
     this->setEnableMultiDeviceSync(false);
     this->setCurrency("USD");
 }
@@ -318,6 +319,11 @@ QString AppSetting::signetServer()
 {
     if(NunchukSettings::contains("signetServer")){
         signetServer_ = NunchukSettings::value("signetServer").toString();
+        if (signetServer_.contains("mempool.space", Qt::CaseInsensitive)) {
+            // Remove the public server saved by earlier versions.
+            signetServer_.clear();
+            NunchukSettings::setValue("signetServer", signetServer_);
+        }
     }
     else{
         NunchukSettings::setValue("signetServer", signetServer_);
@@ -798,6 +804,33 @@ void AppSetting::setSyncPercent(int syncPercent)
         syncPercent_ = syncPercent;
         emit syncPercentChanged();
     }
+}
+
+bool AppSetting::validExplorerAddress(const QString &address)
+{
+    return LabExplorer::valid(address);
+}
+
+QString AppSetting::explorerAddress()
+{
+    const QString value = LabExplorer::normalize(NunchukSettings::value("explorerAddress").toString());
+    return LabExplorer::valid(value) ? value : QString();
+}
+
+void AppSetting::setExplorerAddress(const QString &address)
+{
+    if (!validExplorerAddress(address)) return;
+    const QString value = LabExplorer::normalize(address);
+    if (value == explorerAddress()) return;
+    NunchukSettings::setValue("explorerAddress", value);
+    emit explorerAddressChanged();
+}
+
+QString AppSetting::explorerTxUrl(const QString &txid)
+{
+    const auto chain = static_cast<Chain>(primaryServer());
+    return LabExplorer::txUrl(explorerAddress(), txid,
+                              chain == Chain::TESTNET ? "/testnet4" : chain == Chain::SIGNET ? "/signet" : "");
 }
 
 QString AppSetting::signetStream()

@@ -30,12 +30,9 @@
 #define TOR_PORT        9050
 #define CORERPC_MAINNET_PORT        8332
 #define CORERPC_TESTNET_PORT        18332
-#define EXPLORER_MAINNET "https://mempool.space/tx/"
-#define EXPLORER_TESTNET "https://mempool.space/testnet4/tx/"
-#define EXPLORER_SIGNNET "https://mempool.space/signet/tx/"
 #define MAINNET_SERVER   "mainnet.nunchuk.io:51001"
 #define TESTNET_SERVER   "testnet.nunchuk.io:50001"
-#define SIGNET_SERVER    "ssl://mempool.space:60602"
+#define SIGNET_SERVER    ""
 
 class QWalletCached {
 public:
@@ -109,6 +106,7 @@ class AppSetting : public NunchukSettings
     Q_PROPERTY( int connectionState             READ connectionState                                                NOTIFY connectionStateChanged)
     Q_PROPERTY( int syncPercent                 READ syncPercent                                                    NOTIFY syncPercentChanged)
     Q_PROPERTY( QString signetStream            READ signetStream               WRITE setSignetStream               NOTIFY signetStreamChanged)
+    Q_PROPERTY( QString explorerAddress         READ explorerAddress            WRITE setExplorerAddress            NOTIFY explorerAddressChanged)
     Q_PROPERTY( bool enableSignetStream         READ enableSignetStream         WRITE setEnableSignetStream         NOTIFY enableSignetStreamChanged)
 
     Q_PROPERTY(bool enableDebugMode             READ enableDebug                WRITE setEnableDebug                NOTIFY enableDebugChanged)
@@ -239,6 +237,12 @@ public:
 
     int syncPercent() const;
     void setSyncPercent(int syncPercent);
+
+    // Self-hosted Mempool, e.g. http://host:3006. Empty disables explorer links.
+    QString explorerAddress();
+    void setExplorerAddress(const QString &address);
+    Q_INVOKABLE static bool validExplorerAddress(const QString &address);
+    Q_INVOKABLE QString explorerTxUrl(const QString &txid);
 
     QString signetStream();
     void setSignetStream(const QString &signetStream);
@@ -409,6 +413,7 @@ signals:
     void firstTimeCoreRPCChanged();
     void firstTimePassPhraseChanged();
     void signetStreamChanged();
+    void explorerAddressChanged();
     void enableSignetStreamChanged();
     void enableDebugChanged();
     void isStartedChanged();

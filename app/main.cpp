@@ -395,9 +395,6 @@ int main(int argc, char* argv[])
 #else
     QEventProcessor::instance()->registerCtxProperty("SIGNET_SERVER", "");
 #endif
-    QEventProcessor::instance()->setContextProperty("EXPLORER_TESTNET", EXPLORER_TESTNET);
-    QEventProcessor::instance()->setContextProperty("EXPLORER_MAINNET", EXPLORER_MAINNET);
-    QEventProcessor::instance()->setContextProperty("EXPLORER_SIGNNET", EXPLORER_SIGNNET);
     QEventProcessor::instance()->setContextProperty("MAX_UNUSED_ADDR", MAX_UNUSED_ADDR);
     QEventProcessor::instance()->setContextProperty("AppModel", QVariant::fromValue(AppModel::instance()));
     QEventProcessor::instance()->setContextProperty("AppSetting", QVariant::fromValue(AppSetting::instance()));

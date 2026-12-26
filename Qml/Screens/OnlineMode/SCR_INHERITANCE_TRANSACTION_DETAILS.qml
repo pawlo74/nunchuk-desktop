@@ -82,20 +82,7 @@ QScreen {
         contentText: STR.STR_QML_789
     }
 
-    function urlActiveLink(){
-        var activeLink = ""
-        switch(AppSetting.primaryServer){
-        case NUNCHUCKTYPE.MAIN:
-            activeLink = EXPLORER_MAINNET + AppModel.transactionInfo.txid
-            break;
-        case NUNCHUCKTYPE.TESTNET:
-            activeLink = EXPLORER_TESTNET + AppModel.transactionInfo.txid
-            break;
-        case NUNCHUCKTYPE.SIGNET:
-            activeLink = EXPLORER_SIGNNET + AppModel.transactionInfo.txid
-            break
-        default: break
-        }
-        return activeLink
+    function urlActiveLink() {
+        return AppSetting.explorerTxUrl(AppModel.transactionInfo.txid)
     }
 }

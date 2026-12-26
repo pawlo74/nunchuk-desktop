@@ -50,6 +50,7 @@ Item {
 
     readonly property bool anyChanged: servernodeselection.anyChanged
                               || devselection.anyChanged
+                              || explorer.anyChanged
                               || corerpcinputdata.anyChanged
                               || torproxytitle.anyChanged
                               || setonCert.anyChanged
@@ -59,6 +60,7 @@ Item {
     function applySettings(){
         servernodeselection.applySettings()
         devselection.applySettings()
+        explorer.applySettings()
         corerpcinputdata.applySettings()
         torproxytitle.applySettings()
         setonCert.applySettings()
@@ -68,7 +70,7 @@ Item {
 
     Flickable{
         width: 651; height: 910
-        contentWidth: 651; contentHeight: 946
+        contentWidth: 651; contentHeight: Math.max(946, _netCol.implicitHeight + 36)
         interactive: _netCol.childrenRect.height > 890
         Column {
             id: _netCol
@@ -161,48 +163,32 @@ Item {
                 }
             }
             Rectangle { width: 627; height: 1; color: "#EAEAEA"}
-            Row {
-                id: _streamEnable
-                visible: signetsever.visible && signetsever.selected
-                spacing: 0
-                QText {
-                    width: 627-84
-                    text: STR.STR_QML_585
-                    color: "#000000"
-                    font.pixelSize: 16
-                    font.family: "Lato"
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                QSwitchTypeB {
-                    id: streamswitch
-                    width: 84
-                    height: 48
-                    switchOn: AppSetting.enableSignetStream
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                property bool anyChanged: (AppSetting.enableSignetStream !== streamswitch.switchOn)
-                function applySettings(){
-                    AppSetting.enableSignetStream = streamswitch.switchOn
-                }
-            }
-            Row {
-                id:_streamLink
-                spacing: 16
-                visible: streamswitch.switchOn && _streamEnable.visible
+            Column {
+                id: explorer
+                spacing: 6
+                readonly property bool valid: AppSetting.validExplorerAddress(explorerText.textInputted)
                 QTextInputBoxTypeB {
-                    id: streamLinkText
-                    label: ""
-                    textInputted: AppSetting.signetStream
-                    boxWidth: 627-16
+                    id: explorerText
+                    label: "Your own Mempool address"
+                    textInputted: AppSetting.explorerAddress
+                    boxWidth: 627
                     boxHeight: 48
-                    isValid: true
+                    isValid: explorer.valid
+                    showError: true
+                    errorText: "Enter your own http:// or https:// address. The public site is blocked."
                 }
-                property bool anyChanged: (AppSetting.signetStream !== streamLinkText.textInputted)
+                QText {
+                    width: 627
+                    text: "Example: http://umbrel.local:3006. Leave empty to turn off transaction links."
+                    font.pixelSize: 13
+                    color: "#667681"
+                }
+                property bool anyChanged: (AppSetting.explorerAddress !== explorerText.textInputted)
                 function applySettings(){
-                    AppSetting.signetStream = streamLinkText.textInputted
+                    AppSetting.explorerAddress = explorerText.textInputted
                 }
             }
-            Rectangle { width: 627; height: 1; color: "#EAEAEA"; visible: _streamEnable.visible }
+            Rectangle { width: 627; height: 1; color: "#EAEAEA" }
             Row {
                 id: servernodeselection
                 spacing: 0
@@ -481,8 +467,7 @@ Item {
                 if(torinputdata.anyChanged){ torinputdata.applySettings() }
                 if(setonCert.anyChanged){ setonCert.applySettings() }
                 if(certPath.anyChanged){ certPath.applySettings() }
-                if(_streamLink.anyChanged){_streamLink.applySettings() }
-                if(_streamEnable.anyChanged){_streamEnable.applySettings() }
+                if(explorer.anyChanged){ explorer.applySettings() }
                 if(AppModel.updateSettingRestartRequired()) {
                     modelRestartApp.open()
                 }
@@ -495,8 +480,6 @@ Item {
                 mainnetsever.textOutput = AppSetting.mainnetServer.name
                 testnetsever.textOutput = AppSetting.testnetServer
                 signetsever.textOutput  = AppSetting.signetServer
-                streamswitch.switchOn = false
-                streamLinkText.textInputted = "https://explorer.bc-2.jp/"
 
                 corerpcaddress.textInputted = "127.0.0.1"
                 corerpcport.textInputted = "18332"
@@ -566,16 +549,15 @@ Item {
                 label.font.pixelSize: 16
                 label.font.family: "Lato"
                 type: eTypeE
-                enabled: servernodeselection.anyChanged
+                enabled: explorer.valid && (servernodeselection.anyChanged
                          || devselection.anyChanged
                          || corerpcinputdata.anyChanged
                          || torproxytitle.anyChanged
                          || torinputdata.anyChanged
                          || setonCert.anyChanged
                          || certPath.anyChanged
-                         || _streamLink.anyChanged
-                         || _streamEnable.anyChanged
-                         || requestReset
+                         || explorer.anyChanged
+                         || requestReset)
                 onButtonClicked: {
                     requestReset = false
                     _netCol.saveNetworkSettings()

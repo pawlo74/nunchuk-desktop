@@ -4049,6 +4049,15 @@ bool Draco::GetElectrumServers(QJsonObject &output, QString &errormsg)
         QString response_msg = errorObj["message"].toString();
         if(response_code == DRACO_CODE::RESPONSE_OK) {
             output = jsonObj["data"].toObject();
+            // The server suggests public mempool.space hosts. Lab never uses them.
+            for (const QString &network : output.keys()) {
+                QJsonArray allowed;
+                for (const auto &server : output[network].toArray()) {
+                    if (!server.toObject()["url"].toString().contains("mempool.space", Qt::CaseInsensitive))
+                        allowed.append(server);
+                }
+                output[network] = allowed;
+            }
             return true;
         }
         response_msg = reply_msg;
