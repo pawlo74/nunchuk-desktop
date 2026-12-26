@@ -14,6 +14,16 @@ int main(int argc, char** argv) {
   std::condition_variable changed;
   bool online = false;
   try {
+    if (mode == "bbqr") {
+      try {
+        for (auto&& part : Utils::ExportBBQRTransaction(arg))
+          std::cout << "part " << part << std::endl;
+      } catch (const BaseException& e) {
+        std::cout << "bbqr error " << e.code() << std::endl;
+      }
+      std::cout << "done" << std::endl;
+      return 0;
+    }
     AppSettings settings;
     settings.set_chain(Chain::TESTNET);
     settings.set_backend_type(BackendType::CORERPC);

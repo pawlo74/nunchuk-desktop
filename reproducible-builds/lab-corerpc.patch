@@ -312,6 +312,22 @@ index 6eb5260..7646d9d 100644
  };
  
  }  // namespace nunchuk
+diff --git a/src/nunchukutils.cpp b/src/nunchukutils.cpp
+--- a/src/nunchukutils.cpp
++++ b/src/nunchukutils.cpp
+@@ -909,6 +909,12 @@
+   auto data = DecodeBase64(psbt.c_str());
+   if (!data) {
+     throw NunchukException(NunchukException::INVALID_PSBT, "Invalid base64");
++  }
++  // Sent transactions have no PSBT, and compressing nothing never ends.
++  if (data->empty()) {
++    throw NunchukException(NunchukException::INVALID_PSBT,
++                           "Only transactions that have not been sent yet can "
++                           "be exported via BBQR.");
+   }
+   bbqr::SplitOption option{};
+   option.min_version = min_version;
 diff --git a/src/storage/walletdb.cpp b/src/storage/walletdb.cpp
 index ae1843f..667e5e9 100644
 --- a/src/storage/walletdb.cpp

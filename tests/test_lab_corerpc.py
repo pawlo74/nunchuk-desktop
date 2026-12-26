@@ -7,7 +7,7 @@ that the fixed build repairs a profile damaged by them.
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import hashlib, json, shutil, struct, subprocess, sys, tempfile, threading, time
+import base64, hashlib, json, shutil, struct, subprocess, sys, tempfile, threading, time, zlib
 
 CHARS = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'
 
@@ -157,11 +157,38 @@ def test_import(work):
     assert not errors, errors
     return 'no false error during import scan'
 
+def bbqr(exe, psbt):
+    p = subprocess.run([exe, 'bbqr', '0', '-', psbt], capture_output=True, text=True, timeout=8)
+    assert p.returncode == 0 and 'done' in p.stdout, (p.returncode, p.stdout[-400:])
+    return [line.split() for line in p.stdout.splitlines()]
+
+def test_bbqr_sent(work):
+    # A sent transaction has no PSBT. Exporting it used to loop forever.
+    assert ['bbqr', 'error'] in [r[:2] for r in bbqr(NEW, '')]
+    return 'sent transaction reports an error'
+
+def test_bbqr_unsent(work):
+    raw = bytes.fromhex(make_tx('bbqr', 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx')[1]['hex'])
+    psbt = b'psbt\xff\x01\x00' + bytes([len(raw)]) + raw + bytes(3)
+    parts = [r[1] for r in bbqr(NEW, base64.b64encode(psbt).decode()) if r[0] == 'part']
+    assert parts and all(p.startswith('B$') and p[3] == 'P' for p in parts), parts
+    text = ''.join(p[8:] for p in parts)
+    data = base64.b32decode(text + '=' * (-len(text) % 8))
+    if parts[0][2] == 'Z': data = zlib.decompress(data, -10)
+    assert data == psbt, 'PSBT changed by the export'
+    return f'unsent transaction exported in {len(parts)} part(s)'
+
+def test_bbqr_old(work):
+    try: bbqr(OLD, '')
+    except subprocess.TimeoutExpired: return 'old build hangs on a sent transaction'
+    raise AssertionError('old bug not reproduced')
+
 if __name__ == '__main__':
     NEW = str(Path(sys.argv[1]).resolve())
     OLD = str(Path(sys.argv[2]).resolve()) if len(sys.argv) > 2 else None
-    tests = [test_usage, test_rescan, test_rescan_short, test_rescan_rejected, test_import]
-    if OLD: tests += [test_repair, test_rescan_old]
+    tests = [test_usage, test_rescan, test_rescan_short, test_rescan_rejected, test_import,
+             test_bbqr_sent, test_bbqr_unsent]
+    if OLD: tests += [test_repair, test_rescan_old, test_bbqr_old]
     failed = 0
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work, ThreadPoolExecutor(4) as pool:
         jobs = [(t.__name__, pool.submit(t, work)) for t in tests]
