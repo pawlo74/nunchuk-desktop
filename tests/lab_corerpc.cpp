@@ -39,6 +39,14 @@ int main(int argc, char** argv) {
       if (s == ConnectionStatus::ONLINE) online = true;
       changed.notify_all();
     });
+    lab->AddTransactionListener([&](std::string tx, TransactionStatus s, std::string) {
+      std::lock_guard<std::mutex> lock(mutex);
+      std::cout << "tx " << tx << " " << int(s) << std::endl;
+    });
+    lab->AddBalanceListener([&](std::string, Amount) {
+      std::lock_guard<std::mutex> lock(mutex);
+      std::cout << "balance" << std::endl;
+    });
     if (mode == "create") {
       auto master = lab->CreateSoftwareSigner(
           "test", Utils::GenerateMnemonic(12), "", [](int) { return false; });
@@ -54,11 +62,27 @@ int main(int argc, char** argv) {
       auto id = lab->GetWallets().at(0).get_id();
       if (mode == "mark") {
         if (!lab->MarkAddressAsUsed(id, arg)) return 1;
+      } else if (mode == "derive") {
+        for (auto&& a : Utils::DeriveAddresses(lab->GetWallet(id), 0, 100))
+          std::cout << "derived " << a << std::endl;
       } else {
         std::unique_lock<std::mutex> lock(mutex);
         if (!changed.wait_for(lock, std::chrono::seconds(35), [&] { return online; }))
           throw std::runtime_error("never online");
         lock.unlock();
+        if (mode == "watch") {
+          std::cout << "ready" << std::endl;
+          std::string line;
+          while (std::getline(std::cin, line) && line == "show") {
+            for (auto&& tx : lab->GetTransactionHistory(id, 1000, 0))
+              std::cout << "history " << tx.get_txid() << " "
+                        << int(tx.get_status()) << " " << tx.is_receive() << std::endl;
+            for (auto&& coin : lab->GetUnspentOutputs(id))
+              std::cout << "coin " << coin.get_txid() << " "
+                        << int(coin.get_status()) << std::endl;
+            std::cout << "shown" << std::endl;
+          }
+        }
         if (mode == "rescan") {
           try {
             lab->RescanBlockchain(1);
