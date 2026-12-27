@@ -1,5 +1,5 @@
 diff --git a/src/backend/corerpc/client.cpp b/src/backend/corerpc/client.cpp
-index 9206772..93a20fe 100644
+index 9206772..65f3c3e 100644
 --- a/src/backend/corerpc/client.cpp
 +++ b/src/backend/corerpc/client.cpp
 @@ -53,8 +53,11 @@ std::string CoreRpcClient::SendRequest(const std::string& path,
@@ -62,6 +62,17 @@ index 9206772..93a20fe 100644
  }
  
  json CoreRpcClient::ListTransactions() {
+@@ -192,8 +210,9 @@ json CoreRpcClient::GetTransaction(const std::string& tx_id) {
+ }
+ 
+ json CoreRpcClient::ListUnspent() {
++  // Include unconfirmed outputs.
+   json req = {{"method", "listunspent"},
+-              {"params", json::array({})},
++              {"params", json::array({0})},
+               {"id", "placeholder"}};
+   std::string resp = SendRequest("/wallet/" + name_, req.dump());
+   return ParseResponse(resp);
 diff --git a/src/backend/corerpc/client.h b/src/backend/corerpc/client.h
 index a7ca00d..5a105c5 100644
 --- a/src/backend/corerpc/client.h
@@ -85,7 +96,7 @@ index a7ca00d..5a105c5 100644
    std::string host_;
    int port_;
 diff --git a/src/backend/corerpc/synchronizer.cpp b/src/backend/corerpc/synchronizer.cpp
-index 8126dd1..649fabb 100644
+index 8126dd1..d16c030 100644
 --- a/src/backend/corerpc/synchronizer.cpp
 +++ b/src/backend/corerpc/synchronizer.cpp
 @@ -15,8 +15,10 @@
@@ -124,7 +135,7 @@ index 8126dd1..649fabb 100644
            utxos.push_back(utxo);
          }
        }
-@@ -106,7 +108,92 @@ int CoreRpcSynchronizer::BatchLookAhead(
+@@ -106,7 +108,133 @@ int CoreRpcSynchronizer::BatchLookAhead(
  void CoreRpcSynchronizer::RescanBlockchain(int start_height, int stop_height) {
    if (stopped) return;
    connection_listener_(ConnectionStatus::SYNCING, 0);
@@ -143,6 +154,7 @@ index 8126dd1..649fabb 100644
 +  io_service_.post([this]() {
 +    if (stopped) return;
 +    snapshot_.clear();
++    foreign_.clear();  // a scan may have found them
 +    timer_.expires_from_now(boost::posix_time::seconds(1));
 +    timer_.async_wait(boost::bind(&CoreRpcSynchronizer::BlockchainSync, this,
 +                                  placeholders::error));
@@ -179,6 +191,46 @@ index 8126dd1..649fabb 100644
 +  auto wallet = client_->GetWalletInfo();
 +  return block.get<std::string>() + ":" +
 +         std::to_string(wallet.value("txcount", 0));
++}
++
++void CoreRpcSynchronizer::AddHiddenTransactions(const json& utxos, json& txs) {
++  const size_t total = client_->GetWalletInfo().value("txcount", 0);
++  std::set<std::string> known;
++  std::vector<std::string> queue;  // may have unlisted parents
++  for (auto&& tx : txs) {
++    if (known.insert(tx["txid"].get<std::string>()).second)
++      queue.push_back(tx["txid"]);
++  }
++  auto add = [&](const std::string& tx_id) {
++    if (known.count(tx_id) || foreign_.count(tx_id)) return;
++    auto it = settled_.find(tx_id);
++    json tx;
++    if (it != settled_.end()) {
++      tx = it->second;
++    } else {
++      try {
++        tx = client_->GetTransaction(tx_id);
++      } catch (const RPCException& e) {
++        if (e.code() != -3005) throw;  // -5: not a wallet transaction
++        foreign_.insert(tx_id);
++        return;
++      }
++      tx.erase("decoded");
++      tx.erase("hex");
++      tx.erase("details");
++      if (tx.value("confirmations", 0) >= 100) settled_[tx_id] = tx;
++    }
++    known.insert(tx_id);
++    queue.push_back(tx_id);
++    txs.push_back(tx);
++  };
++  for (auto&& utxo : utxos) add(utxo["txid"].get<std::string>());
++  while (!queue.empty() && known.size() < total) {
++    if (stopped) return;
++    const auto tx_id = queue.back();
++    queue.pop_back();
++    for (auto&& input : GetTxLinks(tx_id).inputs) add(input.first);
++  }
 +}
 +
 +void CoreRpcSynchronizer::AddUsedAddresses(
@@ -218,7 +270,7 @@ index 8126dd1..649fabb 100644
  }
  
  bool CoreRpcSynchronizer::IsRpcReady() {
-@@ -128,7 +215,7 @@ bool CoreRpcSynchronizer::IsRpcReady() {
+@@ -128,7 +256,7 @@ bool CoreRpcSynchronizer::IsRpcReady() {
        throw;
      }
      CreateOrLoadWallet();
@@ -227,7 +279,7 @@ index 8126dd1..649fabb 100644
    }
  }
  
-@@ -136,22 +223,50 @@ void CoreRpcSynchronizer::CreateOrLoadWallet() {
+@@ -136,22 +264,50 @@ void CoreRpcSynchronizer::CreateOrLoadWallet() {
    try {
      client_->CreateWallet();
    } catch (RPCException& re) {
@@ -282,10 +334,12 @@ index 8126dd1..649fabb 100644
    if (chain_tip_ != blockchain_info["blocks"].get<int>()) {
      chain_tip_ = blockchain_info["blocks"].get<int>();
      storage_->SetChainTip(chain, chain_tip_);
-@@ -161,15 +276,24 @@ void CoreRpcSynchronizer::BlockchainSync(
+@@ -161,15 +317,25 @@ void CoreRpcSynchronizer::BlockchainSync(
    auto wallet_ids = storage_->ListRecentlyUsedWallets(chain);
    auto all_utxos = client_->ListUnspent();
    auto all_txs = client_->ListTransactions();
++  const bool all_history = all_txs.size() < 1000;  // ListTransactions limit
++  AddHiddenTransactions(all_utxos, all_txs);
 +  // ListTransactions omits change outputs, so inspect the transactions.
 +  std::set<std::string> history;
 +  for (auto&& item : all_txs) {
@@ -293,7 +347,6 @@ index 8126dd1..649fabb 100644
 +    auto& links = GetTxLinks(item["txid"].get<std::string>());
 +    history.insert(links.addresses.begin(), links.addresses.end());
 +  }
-+  const bool all_history = all_txs.size() < 1000;  // ListTransactions limit
    json descriptors;
    for (auto&& wallet_id : wallet_ids) {
 -    if (stopped) return;
@@ -309,7 +362,7 @@ index 8126dd1..649fabb 100644
        auto wallet = storage_->GetWallet(chain, wallet_id, false, false);
        if (wallet.is_escrow()) {
          descriptors.push_back(
-@@ -196,49 +320,94 @@ void CoreRpcSynchronizer::BlockchainSync(
+@@ -196,49 +362,94 @@ void CoreRpcSynchronizer::BlockchainSync(
        }
      }
  
@@ -437,7 +490,7 @@ index 8126dd1..649fabb 100644
      }
  
      Amount balance = storage_->GetBalance(chain, wallet_id);
-@@ -248,13 +417,16 @@ void CoreRpcSynchronizer::BlockchainSync(
+@@ -248,13 +459,16 @@ void CoreRpcSynchronizer::BlockchainSync(
      balances_listener_(wallet_id, balance, unconfirmed_balance);
    }
  
@@ -456,7 +509,7 @@ index 8126dd1..649fabb 100644
  
  std::vector<UnspentOutput> CoreRpcSynchronizer::ListUnspent(
 diff --git a/src/backend/corerpc/synchronizer.h b/src/backend/corerpc/synchronizer.h
-index 6eb5260..72e3457 100644
+index 6eb5260..9d5894f 100644
 --- a/src/backend/corerpc/synchronizer.h
 +++ b/src/backend/corerpc/synchronizer.h
 @@ -18,6 +18,13 @@
@@ -473,7 +526,7 @@ index 6eb5260..72e3457 100644
  #include <boost/asio.hpp>
  #include <backend/synchronizer.h>
  #include <backend/corerpc/client.h>
-@@ -52,6 +59,21 @@ class CoreRpcSynchronizer : public Synchronizer {
+@@ -52,6 +59,24 @@ class CoreRpcSynchronizer : public Synchronizer {
    void Run() override;
  
   private:
@@ -487,6 +540,9 @@ index 6eb5260..72e3457 100644
 +  const TxLinks& GetTxLinks(const std::string& tx_id);
 +  // Changes whenever Core gets a wallet transaction or a new block.
 +  std::string GetSnapshot();
++  // Core never lists transfers between addresses of the same wallet. Finds them
++  // through the unspent outputs and the transactions those spend.
++  void AddHiddenTransactions(const json& utxos, json& txs);
 +  // Finds wallet addresses past the ones the application has used, because
 +  // another application sharing the wallet may be further ahead.
 +  void AddUsedAddresses(Chain chain, const std::string& wallet_id,
@@ -495,7 +551,7 @@ index 6eb5260..72e3457 100644
    bool IsRpcReady();
    void CreateOrLoadWallet();
    void BlockchainSync(const boost::system::error_code& error);
-@@ -59,7 +81,12 @@ class CoreRpcSynchronizer : public Synchronizer {
+@@ -59,7 +84,14 @@ class CoreRpcSynchronizer : public Synchronizer {
    std::unique_ptr<CoreRpcClient> client_;
    boost::posix_time::seconds interval_;
    boost::asio::deadline_timer timer_;
@@ -504,6 +560,8 @@ index 6eb5260..72e3457 100644
 +  // Used only by the synchronizer thread.
 +  std::map<std::string, TxLinks> tx_links_;
 +  std::map<std::string, std::map<std::string, std::pair<int, bool>>> derived_;
++  std::map<std::string, json> settled_;  // hidden and deeply confirmed
++  std::set<std::string> foreign_;        // not in the Core wallet
 +  std::string snapshot_;
 +  std::chrono::steady_clock::time_point next_full_sync_{};
  };

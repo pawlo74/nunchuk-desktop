@@ -72,10 +72,23 @@ class Core:
                             'category': 'send' if spends else 'receive', **item})
         return txid
 
+    def move(self, seed, address, spends):
+        # A transfer within the wallet: Core has it but never lists it.
+        txid = self.pending(seed, address, spends)
+        self.listed.pop()
+        self.txs[txid].update(confirmations=0, mempoolconflicts=[], walletconflicts=[])
+        self.unspent = [u for u in self.unspent if u['txid'] != spends]
+        self.unspent.append({'txid': txid, 'vout': 0, 'address': address,
+                             'amount': 0.001, 'confirmations': 0})
+        return txid
+
     def confirm(self, txid):
         self.blocks += 1
         self.txs[txid]['blocktime'] = 1700000000
-        next(i for i in self.listed if i['txid'] == txid).update(blockheight=self.blocks, confirmations=1)
+        for i in [self.txs[txid]] + [i for i in self.listed if i['txid'] == txid]:
+            i.update(blockheight=self.blocks, confirmations=1)
+        for u in self.unspent:
+            if u['txid'] == txid: u['confirmations'] = 1
 
     def scan(self):
         self.scan_until = time.time() + self.scan_seconds
@@ -91,8 +104,13 @@ class Core:
             return {'txcount': len(self.txs), 'scanning': {'duration': 1, 'progress': .5} if busy else False}, None
         if method == 'getaddressinfo': return {'solvable': self.imported}, None
         if method == 'listtransactions': return self.listed, None
-        if method == 'listunspent': return self.unspent, None
-        if method == 'gettransaction': return self.txs[params[0]], None
+        if method == 'listunspent':
+            least = params[0] if params else 1
+            return [u for u in self.unspent if u['confirmations'] >= least], None
+        if method == 'gettransaction':
+            if params[0] not in self.txs:
+                return None, {'code': -5, 'message': 'Invalid or non-wallet transaction id'}
+            return self.txs[params[0]], None
         if method == 'importdescriptors':
             self.scan(); self.imported = True
             return [{'success': True}] * len(params[0]), None
@@ -250,6 +268,46 @@ def test_new_send(work):
         assert coins[coin] == COIN_LEAVING, coins
     return 'sent coins leave, unrelated payment ignored'
 
+def transfer(exe, work, name, seconds):
+    core, derived, app = watch(exe, work, name)
+    coin = core.unspent[0]['txid']
+    with app:
+        first = core.move('first', derived[60], coin)
+        app.wait(['tx', first, PENDING], seconds)
+        history, coins = app.show()
+        assert history[first][0] == PENDING and coins[coin] == COIN_LEAVING and first in coins, (history, coins)
+        # Spending it again leaves no unspent output pointing at the first one.
+        core.confirm(first)
+        second = core.move('second', derived[61], first)
+        app.wait(['tx', second, PENDING], seconds)
+        app.wait(['tx', first, CONFIRMED], seconds)
+        core.confirm(second)
+        app.wait(['tx', second, CONFIRMED], seconds)
+        assert not [r for r in app.lines if r[0] == 'status' and int(r[2]) < 0], app.lines
+
+def test_new_transfer(work):
+    transfer(NEW, work, 'transfer', 12)
+    return 'transfer to own address shown'
+
+def test_new_transfer_closed(work):
+    # Both transfers happened while the application was closed.
+    core, profile, _ = setup(work, 'closed')
+    derived = [r[1] for r in run(NEW, 'derive', core, profile) if r[0] == 'derived']
+    first = core.move('first', derived[60], core.unspent[0]['txid'])
+    core.confirm(first)
+    second = core.move('second', derived[61], first)
+    with Watch(NEW, core, profile) as app:
+        history, coins = app.show()
+        assert history[first][0] == CONFIRMED and history[second][0] == PENDING, history
+    return 'earlier transfers found after start'
+
+def test_new_transfer_old(work):
+    try: transfer(OLD, work, 'transferold', 66)
+    except AssertionError as e:
+        if e.args and e.args[0][0] == 'missing': return 'old build never shows a transfer'
+        raise
+    raise AssertionError('old bug not reproduced')
+
 def test_new_without_address(work):
     core, derived, app = watch(NEW, work, 'noaddress')
     with app:
@@ -311,8 +369,10 @@ if __name__ == '__main__':
     OLD = str(Path(sys.argv[2]).resolve()) if len(sys.argv) > 2 else None
     tests = [test_usage, test_rescan, test_rescan_short, test_rescan_rejected, test_import,
              test_bbqr_sent, test_bbqr_unsent, test_new_receive, test_new_far_address,
-             test_new_send, test_new_without_address, test_quiet]
-    if OLD: tests += [test_repair, test_rescan_old, test_bbqr_old, test_new_far_old]
+             test_new_send, test_new_without_address, test_quiet,
+             test_new_transfer, test_new_transfer_closed]
+    if OLD: tests += [test_repair, test_rescan_old, test_bbqr_old, test_new_far_old,
+                       test_new_transfer_old]
     failed = 0
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work, ThreadPoolExecutor(8) as pool:
         jobs = [(t.__name__, pool.submit(t, work)) for t in tests]
